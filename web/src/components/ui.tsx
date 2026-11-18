@@ -4,8 +4,12 @@
 // dialogs.dart). Same sizes, radii and colours as the Android app.
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { Glyph } from "./glyphs";
+import { useLive } from "@/lib/live";
+import { useMaybeSession } from "@/lib/session";
+import { useRpc } from "@/lib/use-rpc";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -32,7 +36,63 @@ export function PageTitle({ title, back, action }: { title: string; back?: strin
         ))}
       <h1 className={cx("flex-1 text-headline-sm font-medium text-text", back === undefined && "pl-2")}>{title}</h1>
       {action}
+      <TopActions />
     </header>
+  );
+}
+
+/** Unread count for the bell; refreshed live. */
+export function useUnread(enabled = true): number {
+  const q = useRpc<{ unread: number }>(enabled ? "list_notifications" : null, { p_before_created_at: null, p_before_id: null, p_limit: 1 });
+  useLive(["notification.new"], () => void q.mutate());
+  return q.data?.unread ?? 0;
+}
+
+export function BellBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span aria-label={`${count} unread`} className="absolute right-1.5 top-1.5 grid min-w-[18px] place-items-center rounded-full bg-error px-1 text-[11px] font-semibold leading-[18px] text-white">
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
+export function initialsOf(name: string): string {
+  return (name || "?")
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+/** Notifications bell and profile, on every signed-in screen (phone and desktop). */
+function TopActions() {
+  const session = useMaybeSession();
+  const path = usePathname() ?? "";
+  const name = session?.context?.employee.name;
+  const show = !!name && !session?.context?.must_change_password && path !== "/password-change" && path !== "/login";
+  const unread = useUnread(show);
+  if (!show) return null;
+  return (
+    <div className="ml-1 flex shrink-0 items-center">
+      <Link
+        href="/notifications"
+        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+        aria-current={path === "/notifications" ? "page" : undefined}
+        className="relative grid size-12 place-items-center rounded-full"
+      >
+        <Art name="notifications" size={28} />
+        <BellBadge count={unread} />
+      </Link>
+      <Link
+        href="/profile"
+        aria-label="My profile"
+        aria-current={path === "/profile" ? "page" : undefined}
+        className="ml-1 grid size-11 place-items-center rounded-full bg-people-card text-[15px] font-semibold text-people-action"
+      >
+        {initialsOf(name)}
+      </Link>
+    </div>
   );
 }
 

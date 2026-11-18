@@ -366,6 +366,8 @@ describe("Correction form", () => {
         const path = url.replace(/^\/api\/v1/, "");
         calls.push({ path, body: JSON.parse(init.body as string), init });
         if (path === "/rpc/get_session_context") return new Response(JSON.stringify(ok(ctx("employee"))[1]));
+        // The header's unread count is not part of the retry under test.
+        if (path === "/rpc/list_notifications") return new Response(JSON.stringify(ok({ unread: 0, rows: [] })[1]));
         attempt += 1;
         if (attempt === 1) throw new TypeError("network down");
         return new Response(JSON.stringify(ok({ id: "req1" })[1]));

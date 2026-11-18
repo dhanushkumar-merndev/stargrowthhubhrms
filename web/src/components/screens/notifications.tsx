@@ -19,21 +19,7 @@ interface Page {
 const PAGE = 25;
 const noop = () => () => undefined;
 
-/** Unread count for the bell; refreshed live. */
-export function useUnread(): number {
-  const q = useRpc<Page>("list_notifications", { p_before_created_at: null, p_before_id: null, p_limit: 1 });
-  useLive(["notification.new"], () => void q.mutate());
-  return q.data?.unread ?? 0;
-}
-
-export function BellBadge({ count }: { count: number }) {
-  if (count <= 0) return null;
-  return (
-    <span aria-label={`${count} unread`} className="absolute right-1.5 top-1.5 grid min-w-[18px] place-items-center rounded-full bg-error px-1 text-[11px] font-semibold leading-[18px] text-white">
-      {count > 99 ? "99+" : count}
-    </span>
-  );
-}
+export { BellBadge, useUnread } from "../ui";
 
 export function NotificationsScreen({ now = new Date() }: { now?: Date }) {
   const router = useRouter();

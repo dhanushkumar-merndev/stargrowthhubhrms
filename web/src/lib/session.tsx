@@ -127,6 +127,11 @@ export function SessionProvider({ children, initialPhase = "loading" }: { childr
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 
+/** The session, or null outside SessionProvider (shared header). */
+export function useMaybeSession(): SessionState | null {
+  return useContext(Ctx);
+}
+
 export function useSession(): SessionState {
   const v = useContext(Ctx);
   if (!v) throw new Error("useSession outside SessionProvider");

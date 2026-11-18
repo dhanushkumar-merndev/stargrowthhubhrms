@@ -11,6 +11,7 @@ import { Home, dayPhase, firstName, orgClock } from "@/components/screens/home";
 import { LoginForm } from "@/components/screens/login-form";
 import { PasswordForm } from "@/components/screens/password-form";
 import { Settings, deviceName } from "@/components/screens/settings";
+import { PageTitle } from "@/components/ui";
 import { SessionProvider } from "@/lib/session";
 import type { Phase } from "@/lib/routing";
 import { ctx, fail, mockFetch, ok } from "./helpers";
@@ -353,4 +354,20 @@ describe("Settings: your devices", () => {
     ["Mozilla/5.0 (Linux; Android 14; SM) SamsungBrowser/27 Chrome/130", "Samsung Internet on Android"],
     ["curl/8", "Unknown device"],
   ])("deviceName(%j) = %s", (ua, name) => expect(deviceName(ua)).toBe(name));
+});
+
+describe("Shared header", () => {
+  it("every screen title has the notifications bell (with unread count) and the profile button", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/list_notifications": () => ok({ unread: 3, rows: [] }) });
+    wrap(<PageTitle title="Leave" back="/home" />);
+    expect(await screen.findByRole("link", { name: "Notifications, 3 unread" })).toHaveAttribute("href", "/notifications");
+    expect(screen.getByRole("link", { name: "My profile" })).toHaveAttribute("href", "/profile");
+  });
+
+  it("is hidden while a new password is required", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee", { must_change_password: true })), "/rpc/list_notifications": () => ok({ unread: 3, rows: [] }) });
+    wrap(<PageTitle title="Set a new password" />);
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Notifications/ })).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "My profile" })).not.toBeInTheDocument();
+  });
 });
