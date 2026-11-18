@@ -99,7 +99,6 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
                         </p>
                         <p className="text-body-sm text-text-secondary">
                           {a.reason}
-                          {a.approved_by && ` · approved by ${a.approved_by}`}
                         </p>
                       </SectionCard>
                     </li>

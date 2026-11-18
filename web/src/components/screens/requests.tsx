@@ -129,7 +129,9 @@ function List({ paged, empty, href, showWho }: { paged: ReturnType<typeof usePag
   );
 }
 
-function Timeline({ events, timeZone }: { events: RequestEvent[]; timeZone: string }) {
+// Who reviewed a request is never shown: a step taken by someone other than
+// the person who asked shows no name.
+function Timeline({ events, timeZone, ownerId }: { events: RequestEvent[]; timeZone: string; ownerId: string }) {
   if (!events.length) return null;
   return (
     <SectionCard>
@@ -139,7 +141,7 @@ function Timeline({ events, timeZone }: { events: RequestEvent[]; timeZone: stri
           <li key={i} className="border-l-2 border-border pl-3">
             <p className="font-semibold">{eventLabel(e.action)}</p>
             <p className="text-body-sm text-text-secondary">
-              {e.actor ? `${e.actor.name} · ` : ""}
+              {e.actor && e.actor.id === ownerId ? `${e.actor.name} · ` : ""}
               {stamp(e.created_at, timeZone)}
               {e.revision_no && e.revision_no > 1 ? ` · version ${e.revision_no}` : ""}
             </p>
@@ -198,7 +200,6 @@ function Header({ r, who, extra }: { r: RequestDetail; who?: boolean; extra?: Re
         {r.edited && <StatusChip label={`Edited · version ${r.current_revision}`} tone="neutral" />}
         {extra}
       </div>
-      {r.reviewer && <p className="mt-2 text-body-md text-text-secondary">Approver: {r.reviewer.name}</p>}
     </SectionCard>
   );
 }
@@ -396,7 +397,7 @@ export function MyRequestDetail({ id }: { id: string }) {
         {r.state === "withdrawal_pending" && <Banner tone="info">Your approver has to accept the withdrawal.</Banner>}
         {r.state === "cancellation_pending" && <Banner tone="info">Your approver has to approve the cancellation. The leave stays booked until then.</Banner>}
         <Details r={r} timeZone={tz} />
-        <Timeline events={r.events ?? []} timeZone={tz} />
+        <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
         {(edit || a.withdraw || a.cancel) && (
           <div className="flex flex-col gap-2">
             {edit && (
@@ -620,7 +621,7 @@ export function ApprovalDetail({ id }: { id: string }) {
           </Banner>
         )}
         <Details r={r} timeZone={tz} />
-        <Timeline events={r.events ?? []} timeZone={tz} />
+        <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
 
         {panel === "readonly" && <p className="text-body-md text-text-secondary">Only HR or Admin can approve, return or reject requests.</p>}
         {panel === "decide" && (

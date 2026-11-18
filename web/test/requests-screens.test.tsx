@@ -88,7 +88,8 @@ describe("Request detail (owner)", () => {
     expect(await screen.findByText("Family function")).toBeInTheDocument();
     expect(screen.getByText("1.5 days")).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "Days" })).getAllByRole("listitem")).toHaveLength(2);
-    expect(screen.getByText("Approver: Demo Admin")).toBeInTheDocument();
+    expect(screen.queryByText(/Approver/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Demo Admin/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute("href", `/leave/apply?edit=${ID}`);
     await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     const dialog = screen.getByRole("dialog");

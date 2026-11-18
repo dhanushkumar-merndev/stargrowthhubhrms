@@ -325,7 +325,7 @@ describe("Attendance day", () => {
     wrap(<AttendanceDay date="2026-11-13" />);
     expect(await screen.findByText("Check-in · 10:20 AM")).toBeInTheDocument();
     expect(screen.getByText("12 m away")).toBeInTheDocument();
-    expect(screen.getByText(/approved by HR H/)).toBeInTheDocument();
+    expect(screen.queryByText(/HR H/)).not.toBeInTheDocument();
     expect(screen.getByText("Late by")).toBeInTheDocument();
     expect(screen.getByText("Corrected")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Request a correction/ })).toHaveAttribute("href", "/corrections/new?date=2026-11-13");
