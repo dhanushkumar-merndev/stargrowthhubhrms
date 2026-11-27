@@ -36,11 +36,13 @@ import {
   toCsv,
 } from "@/lib/people";
 import { caps, roleLabel } from "@/lib/roles";
+import { employeeSignInUrl } from "@/lib/routing";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { Avatar, FileViewer } from "../files";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 import { withReauth } from "../reauth";
+import { SignInShare } from "../sign-in-share";
 import { type Saved, Select, SheetForm, activeOpts, useAction } from "../forms";
 import { EmployeeMonth } from "./employee-month";
 import { type DocItem, DocumentList, RemoveSheet, RenameSheet, SalaryCard, UploadDocumentSheet } from "./payroll";
@@ -53,7 +55,12 @@ const PAGE = 25;
 
 /* ───────────────────────── List ───────────────────────── */
 
-type StatusTab = "active" | "inactive";
+type StatusTab = "active" | "setup_pending" | "inactive";
+const EMPTY_EMPLOYEES: Record<StatusTab, string> = {
+  active: "No active employees",
+  setup_pending: "No accounts pending setup",
+  inactive: "No inactive employees",
+};
 
 export function EmployeesList() {
   const { context } = useSession();
@@ -90,6 +97,7 @@ export function EmployeesList() {
           label="Status"
           tabs={[
             { id: "active", label: "Active" },
+            { id: "setup_pending", label: "Setup pending" },
             { id: "inactive", label: "Inactive" },
           ]}
           value={status}
@@ -113,7 +121,7 @@ export function EmployeesList() {
         ) : !list.data ? (
           <LoadingState />
         ) : list.data.rows.length === 0 ? (
-          <EmptyState art="groups" title={q ? `Nobody matches “${q}”` : status === "active" ? "No active employees" : "No inactive employees"} />
+          <EmptyState art="groups" title={q ? `Nobody matches “${q}”` : EMPTY_EMPLOYEES[status]} />
         ) : (
           <>
             <ul className="flex flex-col gap-2">
@@ -129,7 +137,7 @@ export function EmployeesList() {
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         {r.role !== "employee" && <StatusChip label={roleLabel(r.role)} tone="info" />}
-                        {r.setup_pending ? <StatusChip label="Setup pending" tone="warning" /> : r.status !== "active" && <StatusChip label={st.label} tone={st.tone} />}
+                        {r.setup_pending && r.status !== "inactive" ? <StatusChip label="Setup pending" tone="warning" /> : r.status !== "active" && <StatusChip label={st.label} tone={st.tone} />}
                       </div>
                     </Link>
                   </li>
@@ -158,29 +166,16 @@ export function EmployeesList() {
 
 /* ───────────────────────── Temporary password ───────────────────────── */
 
-export function TempPassword({ code, password }: { code: string; password: string }) {
-  const [copied, setCopied] = useState(false);
+export function TempPassword({ code, name, password }: { code: string; name?: string; password: string }) {
   return (
     <div className="rounded-card border border-warning bg-warning-soft p-card">
       <p className="text-body-md">
-        Temporary password for <b>{code}</b>. It is shown only once — share it in person. They must change it at first sign-in.
+        Share these details privately with <b>{name ? `${name} (${code})` : code}</b>. This temporary password is shown once and must be changed at first sign-in.
       </p>
       <p className="my-2 select-all break-all font-mono text-title-lg" aria-label="Temporary password">
         {password}
       </p>
-      <Button
-        variant="outlined"
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(password);
-            setCopied(true);
-          } catch {
-            setCopied(false);
-          }
-        }}
-      >
-        {copied ? "Copied" : "Copy password"}
-      </Button>
+      <SignInShare code={code} name={name} password={password} />
     </div>
   );
 }
@@ -257,7 +252,7 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
         <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
           <Banner tone="success">{done.code} can now sign in.</Banner>
           {warn && <Banner tone="warning">{warn}</Banner>}
-          {done.password ? <TempPassword code={done.code} password={done.password} /> : <Banner tone="info">This account already existed. Reset the password from the employee page if needed.</Banner>}
+          {done.password ? <TempPassword code={done.code} name={f.full_name.trim()} password={done.password} /> : <Banner tone="info">This account already existed. Reset the password from the employee page if needed.</Banner>}
           <Link href={`/employees/${done.id}`} className="inline-flex min-h-12 items-center justify-center rounded-button bg-primary font-semibold text-white">
             Open employee
           </Link>
@@ -358,7 +353,7 @@ interface EmployeeFiles {
 }
 
 type Tab = "details" | "attendance" | "pay" | "files" | "more";
-type SheetKind = "work" | "private" | "status" | "access" | "reset" | "team" | "office" | "shift" | "salary" | "leave" | "exception" | "doc" | null;
+type SheetKind = "work" | "private" | "status" | "access" | "reset" | "setup" | "team" | "office" | "shift" | "salary" | "leave" | "exception" | "doc" | null;
 
 const current = <T extends History>(rows: T[]) => rows.find((r) => r.to == null) ?? rows[0];
 
@@ -382,6 +377,10 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
   const e = q.data;
   const st = employeeStatus(e.status);
   const self = e.id === context?.employee.id;
+  const signInAvailable = e.status === "active" && e.provisioning_state === "complete";
+  const unfinishedProvisioning = e.status === "pending" && e.provisioning_state !== "complete";
+  const setupPending = unfinishedProvisioning || (signInAvailable && e.must_change_password);
+  const canIssuePassword = e.can_edit && c.canProvision && !self && (c.isAdmin || e.role === "employee");
   const done = (text: string) => async () => {
     setSheet(null);
     setRevoking(null);
@@ -471,6 +470,19 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
               </div>
               <KeyValue k="Role" v={roleLabel(e.role)} />
               <KeyValue k="Label" v={e.position_label === "manager" ? "Manager" : "Member"} />
+              {setupPending && canIssuePassword && (
+                <Button variant="outlined" className="mt-2" onClick={() => setSheet("setup")}>
+                  Share setup details
+                </Button>
+              )}
+              {setupPending && c.isHr && (e.role === "hr" || e.role === "admin") && (
+                <p className="mt-2 text-body-sm text-text-secondary">Ask an Admin to prepare sign-in details for this account.</p>
+              )}
+              {c.canViewEmployees && signInAvailable && !setupPending && (
+                <div className="mt-2">
+                  <SignInShare key={e.code} code={e.code} name={e.name} />
+                </div>
+              )}
             </SectionCard>
             <SectionCard>
               <div className="mb-2 flex items-center justify-between">
@@ -482,12 +494,14 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
                 return <KeyValue key={f.key} k={f.label} v={v ? (f.key === "date_of_birth" ? dayLabel(String(v)) : String(v)) : "—"} />;
               })}
             </SectionCard>
-            {e.can_edit && !self && (
+            {e.can_edit && !self && e.status !== "pending" && (
               <div className="flex flex-col gap-2">
                 <TwoStepAdmin id={e.id} />
-                <Button variant="outlined" onClick={() => setSheet("reset")} disabled={e.status !== "active"}>
-                  Reset password
-                </Button>
+                {canIssuePassword && !setupPending && (
+                  <Button variant="outlined" onClick={() => setSheet("reset")} disabled={!signInAvailable}>
+                    Reset password
+                  </Button>
+                )}
                 <Button variant={e.status === "active" ? "danger" : "outlined"} onClick={() => setSheet("status")}>
                   {e.status === "active" ? "Deactivate" : "Reactivate"}
                 </Button>
@@ -612,7 +626,12 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
       {sheet === "private" && <PrivateSheet e={e} today={today} onClose={() => setSheet(null)} onSaved={done("Personal details saved.")} />}
       {sheet === "status" && <StatusSheet e={e} today={today} onClose={() => setSheet(null)} onSaved={done(e.status === "active" ? "Deactivated." : "Reactivated.")} />}
       {sheet === "access" && <AccessSheet e={e} isAdmin={c.isAdmin} onClose={() => setSheet(null)} onSaved={done("Access changed.")} />}
-      {sheet === "reset" && <ResetSheet e={e} onClose={() => setSheet(null)} />}
+      {(sheet === "reset" || sheet === "setup") && (
+        <CredentialShareSheet e={e} setup={sheet === "setup"} onClose={() => {
+          setSheet(null);
+          void q.mutate().catch(() => undefined);
+        }} />
+      )}
       {(sheet === "team" || sheet === "office" || sheet === "shift") && <AssignSheet kind={sheet} e={e} today={today} onClose={() => setSheet(null)} onSaved={done("Change saved.")} />}
       {sheet === "salary" && salary.data && <SalarySheet employeeId={e.id} s={salary.data} today={today} onClose={() => setSheet(null)} onSaved={done("Salary saved.")} />}
       {sheet === "leave" && <LeaveAdjustSheet employeeId={e.id} year={Number(today.slice(0, 4))} onClose={() => setSheet(null)} onSaved={done("Leave balance adjusted.")} />}
@@ -779,32 +798,51 @@ export function TwoStepAdmin({ id }: { id: string }) {
   );
 }
 
-function ResetSheet({ e, onClose }: { e: EmployeeDetailData; onClose: () => void }) {
+function CredentialShareSheet({ e, setup, onClose }: { e: EmployeeDetailData; setup: boolean; onClose: () => void }) {
   const a = useAction();
-  const [pw, setPw] = useState<string | null>(null);
-  const op = useRef(newOperationId());
-  if (pw)
+  const [result, setResult] = useState<ProvisionResult["data"] | null>(null);
+  const op = useRef<string | null>(null);
+  if (result) {
     return (
-      <Sheet title="Password reset" onClose={onClose}>
-        <TempPassword code={e.code} password={pw} />
+      <Sheet title={setup ? "Share setup details" : "Password reset"} onClose={onClose}>
+        {result.temporary_password ? (
+          <TempPassword code={result.employee_code ?? e.code} name={e.name} password={result.temporary_password} />
+        ) : (
+          <Banner tone="info">Account setup has finished. Close this dialog and reopen the account’s sign-in details to issue a fresh temporary password.</Banner>
+        )}
       </Sheet>
     );
+  }
+  const finish = setup && e.provisioning_state !== "complete";
   return (
     <SheetForm
-      title={`Reset ${e.name}'s password?`}
-      submit="Reset password"
+      title={setup ? `Prepare sign-in details for ${e.name}?` : `Reset ${e.name}'s password?`}
+      submit={finish ? "Finish account setup" : setup ? "Create temporary password" : "Reset password"}
       busy={a.busy}
       error={a.error}
       onClose={onClose}
       onSubmit={() =>
         a.run(async () => {
-          const r = await withReauth("credentials.reset_admin", e.id, () => post<ProvisionResult>(`/admin/users/${e.id}/reset-password`, { operation_id: op.current }));
-          if (!r.data.temporary_password) throw new Error("No password was returned. Try again.");
-          setPw(r.data.temporary_password);
-        }, "Could not reset the password.")
+          try {
+            const { data } = await withReauth("credentials.reset_admin", e.id, () => {
+              if (finish) return post<ProvisionResult>(`/admin/users/${e.id}/complete-setup`);
+              op.current ??= newOperationId();
+              return post<ProvisionResult>(`/admin/users/${e.id}/reset-password`, { operation_id: op.current });
+            });
+            if (!data.temporary_password && !data.already) throw new Error("No temporary password was returned. Try again.");
+            setResult(data);
+          } catch (error) {
+            if (error instanceof ApiError && error.code === "CONFLICT") op.current = null;
+            throw error;
+          }
+        }, setup ? "Could not prepare sign-in details." : "Could not reset the password.")
       }
     >
-      <p className="text-body-md">They are signed out everywhere and must set a new password with the temporary one.</p>
+      <p className="text-body-md">
+        {finish
+          ? "Their account will be activated with its assigned role and a temporary password."
+          : "This replaces their password and signs them out everywhere. They’ll choose a new password at sign-in."}
+      </p>
     </SheetForm>
   );
 }
@@ -949,6 +987,7 @@ const KIND_CHIP: Record<string, { label: string; tone: "success" | "info" | "neu
 interface ApplyResult {
   row: number;
   code: string;
+  name: string;
   ok: boolean;
   message: string;
   password?: string | null;
@@ -974,16 +1013,16 @@ function download(name: string, text: string, type = "text/csv") {
 }
 
 export async function applyRow(r: ImportRow): Promise<ApplyResult> {
-  const code = r.values.code;
-  const base = { row: r.rowNumber, code };
+  const base = { row: r.rowNumber, code: r.values.code, name: r.values.name };
+  let password: string | null | undefined;
   try {
     let id = r.existing?.id ?? null;
-    let password: string | null | undefined;
     if (r.kind === "create") {
-      const fields: Record<string, string> = { employee_code: code, full_name: r.values.name, join_date: r.values.join_date, team_id: r.teamId!, office_id: r.officeId!, shift_id: r.shiftId!, role: r.role ?? "member" };
+      const fields: Record<string, string> = { employee_code: base.code, full_name: base.name, join_date: r.values.join_date, team_id: r.teamId!, office_id: r.officeId!, shift_id: r.shiftId!, role: r.role ?? "member" };
       if (r.departmentId) fields.department_id = r.departmentId;
       const res = await post<ProvisionResult>("/admin/users", { operation_id: newOperationId(), fields, device_pin: null, device_serial: null });
       id = res.data.employee_id;
+      base.code = res.data.employee_code ?? base.code;
       password = res.data.temporary_password;
       const after: Record<string, string> = {};
       if (r.values.designation) after.designation = r.values.designation;
@@ -1002,7 +1041,7 @@ export async function applyRow(r: ImportRow): Promise<ApplyResult> {
     }
     return { ...base, ok: true, message: r.kind === "create" ? "Created" : "Updated", password };
   } catch (x) {
-    return { ...base, ok: false, message: msg(x, "Failed") };
+    return { ...base, ok: false, message: msg(x, "Failed"), password };
   }
 }
 
@@ -1108,10 +1147,13 @@ export function EmployeeImport() {
             </Banner>
             {passwords.length > 0 && (
               <SectionCard>
-                <p className="text-body-md">{passwords.length} new accounts have temporary passwords. Download them now — they are not shown again. Keep the file private and delete it after sharing.</p>
+                <p className="text-body-md">{passwords.length} new accounts have temporary passwords. Share each person&apos;s sign-in details privately before leaving this page.</p>
                 <Button
                   className="mt-2"
-                  onClick={() => download("temporary-passwords.csv", toCsv([["Employee ID", "Temporary password"], ...passwords.map((p) => [p.code, p.password])]))}
+                  onClick={() => {
+                    const rows = passwords.map((p) => [p.code, p.password, employeeSignInUrl(window.location.origin, p.code)]);
+                    download("temporary-passwords.csv", toCsv([["Employee ID", "Temporary password", "Sign-in link"], ...rows]));
+                  }}
                 >
                   Download passwords
                 </Button>
@@ -1119,8 +1161,9 @@ export function EmployeeImport() {
             )}
             <ul className="flex flex-col gap-1">
               {results.map((r) => (
-                <li key={r.row} className={cx("text-body-md", !r.ok && "text-error")}>
-                  Row {r.row} · {r.code}: {r.message}
+                <li key={r.row} className="flex flex-col gap-1 py-1">
+                  <p className={cx("text-body-md", !r.ok && "text-error")}>Row {r.row} · {r.code}: {r.message}</p>
+                  {r.password && <SignInShare code={r.code} name={r.name} password={r.password} />}
                 </li>
               ))}
             </ul>
