@@ -430,7 +430,7 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
         </SectionCard>
         <PillTabs label="Sections" tabs={tabs} value={tab} onChange={setTab} />
 
-        {tab === "attendance" && <EmployeeMonth employeeId={e.id} today={today} canSeePay={e.can_manage_payroll} />}
+        {tab === "attendance" && <EmployeeMonth employeeId={e.id} today={today} canSeePay={e.can_manage_payroll} own={self} />}
 
         {tab === "details" && (
           <>

@@ -175,7 +175,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("Employee detail", () => {
-  const routes = (extra = {}) => ({ ...session("hr"), "/rpc/get_employee": () => ok(detail()), "/rpc/list_org_structure": () => ok(structure), ...extra });
+  const routes = (extra = {}) => ({ ...session("hr"), "/rpc/get_employee": () => ok(detail()), "/rpc/list_org_structure": () => ok(structure), "/rpc/get_hours_report_days": () => ok({ rows: [] }), ...extra });
 
   it("deactivating needs a reason and sends the version and last day", async () => {
     const user = userEvent.setup();

@@ -15,10 +15,23 @@ export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
 
+// Screen-level names that differ from the shipped SVG filenames or folders.
+const ART_SOURCES: Record<string, string> = {
+  payslip: "/illustrations/tile_payslips.svg",
+  documents: "/illustrations/documents.svg",
+  leave: "/illustrations/leave.svg",
+  office: "/illus/location_city.svg",
+  shift: "/illus/schedule.svg",
+  holiday: "/illustrations/holiday_calendar.svg",
+  outside: "/illus/alt_route.svg",
+  audit: "/illus/history.svg",
+};
+
 /** HRMS illustration icon (untinted SVG from /public/illus or /illustrations). */
 export function Art({ name, size = 24, big = false, alt = "" }: { name: string; size?: number; big?: boolean; alt?: string }) {
+  const src = ART_SOURCES[name] ?? `/${big ? "illustrations" : "illus"}/${name}.svg`;
   // eslint-disable-next-line @next/next/no-img-element -- tiny local SVGs; next/image adds nothing here
-  return <img src={`/${big ? "illustrations" : "illus"}/${name}.svg`} width={size} height={size} alt={alt} draggable={false} />;
+  return <img src={src} width={size} height={size} alt={alt} draggable={false} />;
 }
 
 export function PageTitle({ title, back, action }: { title: string; back?: string | (() => void); action?: ReactNode }) {

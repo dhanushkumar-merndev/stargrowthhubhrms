@@ -1,7 +1,7 @@
 "use client";
 
-// Employee page → "Attendance" tab (HR/Admin): days and hours worked in a
-// month, late marks, and the salary estimate. Figures come from
+// Employee page → "Attendance" tab (HR/Admin): monthly overview, daily
+// punches, late marks, and the salary estimate. Figures come from
 // get_month_summary, which counts machine punches, app check-ins, leave and
 // the shift's grace (every 4 unexcused late days = 1 day of salary).
 
@@ -10,7 +10,8 @@ import { duration, monthRange } from "@/lib/attendance";
 import { money } from "@/lib/people";
 import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
-import { ErrorState, KeyValue, LoadingState, SectionCard } from "../ui";
+import { Art, ErrorState, KeyValue, LoadingState, SectionCard } from "../ui";
+import { EmployeeAttendance } from "./employee-attendance";
 
 export type MonthSummary = {
   month: string;
@@ -44,10 +45,10 @@ const days = (v: number | string | null | undefined) => {
   return `${n % 1 ? n.toFixed(1) : n} ${n === 1 ? "day" : "days"}`;
 };
 
-export function EmployeeMonth({ employeeId, today, canSeePay }: { employeeId: string; today: string; canSeePay: boolean }) {
+export function EmployeeMonth({ employeeId, today, canSeePay, own = false }: { employeeId: string; today: string; canSeePay: boolean; own?: boolean }) {
   const [delta, setDelta] = useState(0);
   const m = monthRange(today, delta);
-  const q = useRpc<MonthSummary>("get_month_summary", { p_employee_id: employeeId, p_month: m.from });
+  const q = useRpc<MonthSummary>("get_month_summary", { p_employee_id: employeeId, p_month: m.from }, { keepPreviousData: false });
   const s = q.data;
 
   return (
@@ -76,25 +77,33 @@ export function EmployeeMonth({ employeeId, today, canSeePay }: { employeeId: st
         <LoadingState />
       ) : (
         <>
+          <section aria-label="Attendance overview" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <AttendanceMetric art="event_available" label="Days worked" value={String(s.worked_days ?? s.present_days)} note={`${s.worked_days ?? s.present_days} of ${s.workdays_so_far ?? "—"} workdays`} />
+            <AttendanceMetric art="timer" label="Hours worked" value={duration(s.worked_seconds ?? 0)} note={`Counted up to ${s.counted_to}`} />
+            <AttendanceMetric art="schedule" label="Late arrivals" value={String(s.late_days + s.excused_late_days)} note={`${s.late_days} unexcused · ${s.excused_late_days} excused`} />
+            <AttendanceMetric art="event_busy" label="Absent (no leave)" value={days(s.unpaid_without_permission_days)} note="Excludes approved leave" />
+          </section>
+        </>
+      )}
+      <EmployeeAttendance employeeId={employeeId} from={m.from} to={m.to < today ? m.to : today} own={own} />
+      {s && (
+        <div className="grid items-start gap-3 lg:grid-cols-2">
           <SectionCard>
-            <h3 className="mb-2 text-title-sm font-semibold">Worked</h3>
-            <KeyValue k="Days worked" v={`${s.worked_days ?? s.present_days} of ${s.workdays_so_far ?? "—"} workdays`} />
-            <KeyValue k="Hours worked" v={duration(s.worked_seconds ?? 0)} />
-            <KeyValue k="Absent (no leave)" v={days(s.unpaid_without_permission_days)} />
+            <h3 className="mb-2 text-title-sm font-semibold">Leave and work arrangements</h3>
             {num(s.paid_leave_days) + num(s.medical_leave_days) > 0 && (
               <KeyValue k="Paid leave" v={days(num(s.paid_leave_days) + num(s.medical_leave_days))} />
             )}
             {num(s.unpaid_with_permission_days) > 0 && <KeyValue k="Unpaid leave" v={days(s.unpaid_with_permission_days)} />}
             {num(s.outside_days) + num(s.wfh_days) > 0 && <KeyValue k="Outside work / WFH" v={days(num(s.outside_days) + num(s.wfh_days))} />}
-            <p className="mt-2 text-body-sm text-text-secondary">Counted up to {s.counted_to}.</p>
+            {num(s.paid_leave_days) + num(s.medical_leave_days) + num(s.unpaid_with_permission_days) + num(s.outside_days) + num(s.wfh_days) === 0 && <p className="text-body-md text-text-secondary">No leave or outside-work days this month.</p>}
           </SectionCard>
           <SectionCard>
-            <h3 className="mb-2 text-title-sm font-semibold">Late</h3>
-            <KeyValue k="Late days" v={String(s.late_days)} />
+            <h3 className="mb-2 text-title-sm font-semibold">Late arrivals and deductions</h3>
+            <KeyValue k="Unexcused late days" v={String(s.late_days)} />
             {s.excused_late_days > 0 && <KeyValue k="Excused (approved request)" v={String(s.excused_late_days)} />}
             <KeyValue k="Salary days cut for lates" v={days(s.late_penalty_days)} />
             <p className="mt-2 text-body-sm text-text-secondary">
-              Late = punched in after the shift start plus its grace. Every 4 late days in a month cut 1 day of salary
+              Late = punched in after the shift start plus its grace. Every 4 unexcused late days in a month cut 1 day of salary
               {s.late_days % 4 ? ` · ${s.lates_until_next_cut} more until the next cut` : ""}.
             </p>
           </SectionCard>
@@ -115,8 +124,21 @@ export function EmployeeMonth({ employeeId, today, canSeePay }: { employeeId: st
               )}
             </SectionCard>
           )}
-        </>
+        </div>
       )}
     </>
+  );
+}
+
+function AttendanceMetric({ art, label, value, note }: { art: string; label: string; value: string; note: string }) {
+  return (
+    <SectionCard>
+      <div className="mb-3 flex items-center gap-2">
+        <Art name={art} size={22} />
+        <h3 className="text-body-md font-medium text-text-secondary">{label}</h3>
+      </div>
+      <p className="text-[25px] font-bold leading-tight">{value}</p>
+      <p className="mt-1.5 text-body-sm text-text-secondary">{note}</p>
+    </SectionCard>
   );
 }
