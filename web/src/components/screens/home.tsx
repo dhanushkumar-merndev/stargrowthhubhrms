@@ -18,6 +18,8 @@ import { Art, ErrorState, SectionCard, cx } from "../ui";
 import { CelebrationsCard } from "./celebrations";
 import { BellBadge, useUnread } from "./notifications";
 import { TwoStepNudge } from "./two-step";
+import { daysLabel, paidUnitsLeft } from "./action";
+import type { Balances } from "@/lib/leave";
 
 /** get_home_summary, the same call the Android Home uses. */
 export interface HomeSummary {
@@ -120,7 +122,7 @@ export function Home({ now }: { now?: Date }) {
           <Art name="notifications" size={28} />
           <BellBadge count={unread} />
         </Link>
-        <Link href="/profile" aria-label="My profile" className="ml-1 grid size-11 place-items-center rounded-full bg-people-card text-[15px] font-semibold text-people-action">
+        <Link href="/profile" aria-label={name ? `${name}, profile photo` : "Profile photo"} className="ml-1 grid size-11 place-items-center rounded-full bg-people-card text-[15px] font-semibold text-people-action">
           {initials}
         </Link>
       </div>
@@ -130,6 +132,8 @@ export function Home({ now }: { now?: Date }) {
         <div className="flex min-w-0 flex-col gap-4">
           <ShiftCard at={at} tz={tz} home={h} dash={d} />
           <QuickActions />
+          <LeaveCard pending={d ? d.me.open_requests + d.me.pending_fixes : null} />
+          <MySections />
           {caps.isHrOrAdmin && <TwoStepNudge />}
           {h && h.exception_days > 0 && <ExceptionStrip count={h.exception_days} />}
           {h && (h.pending_reviews > 0 || h.unassigned_reviews > 0) && <ReviewsCard pending={h.pending_reviews} unassigned={h.unassigned_reviews} />}
@@ -145,7 +149,7 @@ export function Home({ now }: { now?: Date }) {
               </Link>
             ))}
           {team && <WhoIsInCard team={team} href={team.href} />}
-          <PayslipCard month={h?.extras?.latest_payslip?.salary_month} />
+          <SalaryCard month={h?.extras?.latest_payslip?.salary_month} />
           <HolidaysCard holidays={h?.upcoming_holidays ?? []} />
         </div>
 
@@ -501,8 +505,8 @@ function MachineDay({ d, tz, at, blocked, shift }: { d: Dashboard; tz: string; a
 /* ── Quick actions, strips and cards ────────────────────────────────────── */
 
 const QUICK: [art: string, label: string, bg: string, href: string][] = [
-  ["tile_apply_leave", "Apply\nleave", "bg-leave-card", "/leave/apply"],
-  ["tile_fix_punch", "Fix a\npunch", "bg-attendance-card", "/attendance/today"],
+  ["tile_apply_leave", "Apply\nleave", "bg-leave-card", "/leave?tab=apply"],
+  ["tile_fix_punch", "Punch\nin / out", "bg-attendance-card", "/attendance/today"],
   ["tile_my_attendance", "My\nattendance", "bg-approvals-card", "/attendance"],
   ["tile_my_requests", "My\nrequests", "bg-salary-card", "/requests"],
 ];
@@ -515,6 +519,39 @@ function Tile({ art, label, bg, href }: { art: string; label: string; bg: string
       </span>
       <span className="mt-[7px] whitespace-pre-line text-center text-[12.5px] font-semibold leading-[1.15] text-text">{label}</span>
     </Link>
+  );
+}
+
+/** The three places an employee lives in: profile, salary (with payslips) and settings. */
+function MySections() {
+  return (
+    <section aria-label="My space" className="flex items-start gap-2">
+      <Tile art="person" label="My profile" bg="bg-people-card" href="/profile" />
+      <Tile art="tile_my_salary" label="My salary" bg="bg-salary-card" href="/salary" />
+      <Tile art="settings" label="Settings" bg="bg-background" href="/settings" />
+    </section>
+  );
+}
+
+/** Paid leave left, requests waiting, and the two requests people make most. */
+function LeaveCard({ pending }: { pending: number | null }) {
+  const balances = useRpc<Balances>("get_leave_balances", { p_leave_year: null });
+  const left = paidUnitsLeft(balances.data);
+  return (
+    <SectionCard>
+      <div className="grid grid-cols-2 gap-3">
+        <Stat label="Paid leave left" value={left === null ? "—" : daysLabel(left)} href="/leave" />
+        <Stat label="Waiting for approval" value={pending ?? "—"} href="/requests" />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Link href="/leave?tab=apply" className="inline-flex min-h-11 flex-1 items-center justify-center rounded-button border border-primary px-4 font-semibold text-primary">
+          Apply for leave
+        </Link>
+        <Link href="/leave?tab=wfh" className="inline-flex min-h-11 flex-1 items-center justify-center rounded-button border border-primary px-4 font-semibold text-primary">
+          Work from home
+        </Link>
+      </div>
+    </SectionCard>
   );
 }
 
@@ -658,16 +695,16 @@ function InfoCard({ href, art, size, title, line }: { href: string; art: string;
   );
 }
 
-function PayslipCard({ month }: { month?: string }) {
+function SalaryCard({ month }: { month?: string }) {
   const label = month ? new Date(`${month.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }) : null;
-  return <InfoCard href="/payslips" art="piggy" size={54} title="Payslips" line={label ? `${label} is ready` : "No payslip available yet"} />;
+  return <InfoCard href="/salary" art="piggy" size={54} title="My salary" line={label ? `${label} payslip is ready` : "Salary and payslips"} />;
 }
 
 function HolidaysCard({ holidays }: { holidays: HomeSummary["upcoming_holidays"] }) {
   const next = holidays[0];
   const when = next ? new Date(`${next.date.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : "";
   const line = next ? `${next.name ?? "Holiday"} · ${when}${holidays.length > 1 ? ` · +${holidays.length - 1} more` : ""}` : "No holidays published yet";
-  return <InfoCard href="/holidays" art="holiday_calendar" size={52} title="Upcoming holidays" line={line} />;
+  return <InfoCard href="/leave?tab=holidays" art="holiday_calendar" size={52} title="Upcoming holidays" line={line} />;
 }
 
 /* ── Web dashboard cards ────────────────────────────────────────────────── */

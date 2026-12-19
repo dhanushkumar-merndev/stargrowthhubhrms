@@ -165,7 +165,7 @@ function mapFields(f: Record<string, string>): Record<string, string> {
   return out;
 }
 
-export function AttendanceRequestForm({ kind, initialDate, now = new Date() }: { kind: "wfh" | "late_excuse" | "comp_off"; initialDate?: string; now?: Date }) {
+export function AttendanceRequestForm({ kind, initialDate, now = new Date(), embedded = false }: { kind: "wfh" | "late_excuse" | "comp_off"; initialDate?: string; now?: Date; embedded?: boolean }) {
   const { context } = useSession();
   const tz = context?.org.timezone ?? "Asia/Kolkata";
   const today = todayIn(tz, now);
@@ -218,7 +218,7 @@ export function AttendanceRequestForm({ kind, initialDate, now = new Date() }: {
   const title = wfh ? "Work from home" : kind === "comp_off" ? "Request comp-off" : "Explain late arrival";
   return (
     <>
-      <PageTitle title={title} back={initialDate ? `/attendance/${initialDate}` : "/action"} />
+      {!embedded && <PageTitle title={title} back={initialDate ? `/attendance/${initialDate}` : "/action"} />}
       <div className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
         {done ? (
           <Done title="Request sent" body={kind === "comp_off" ? "Once HR approves it, the comp-off is added to your leave balance." : "HR will review it and you will be notified."} date={wfh ? undefined : from} />

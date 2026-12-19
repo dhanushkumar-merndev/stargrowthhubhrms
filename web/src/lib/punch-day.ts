@@ -16,6 +16,8 @@ export interface Outdoor {
   photo_file_version_id: string;
   latitude: number | null;
   longitude: number | null;
+  /** The person asked for this time (a day they forgot to punch), it is not when it was sent. */
+  requested?: boolean;
   /** pending = waiting for HR/Admin; counted = approved (a working day). */
   status: "pending" | "counted" | "rejected";
   created_at?: string;
@@ -147,8 +149,22 @@ export function fixErrors(f: FixForm): Partial<Record<keyof FixForm, string>> {
   return e;
 }
 
-export function outdoorErrors(f: { reason: string; photo: File | null }): Partial<Record<"reason" | "photo", string>> {
-  const e: Partial<Record<"reason" | "photo", string>> = {};
+export type OutdoorField = "reason" | "photo" | "date" | "time";
+
+/**
+ * `date` is the day asked for (today or one of the last 7); `time` is when the
+ * work started. A blank time means "now" and is only allowed for today.
+ */
+export function outdoorErrors(f: { reason: string; photo: File | null; date?: string; time?: string; today?: string; nowClock?: string }): Partial<Record<OutdoorField, string>> {
+  const e: Partial<Record<OutdoorField, string>> = {};
+  if (f.date && f.today) {
+    const oldest = new Date(`${f.today}T00:00:00Z`);
+    oldest.setUTCDate(oldest.getUTCDate() - 7);
+    if (f.date > f.today) e.date = "That day has not happened yet.";
+    else if (f.date < oldest.toISOString().slice(0, 10)) e.date = "Pick today or one of the last 7 days.";
+    else if (f.date !== f.today && !f.time) e.time = "Say what time you started.";
+    else if (f.date === f.today && f.time && f.nowClock && f.time > f.nowClock) e.time = "That time has not happened yet.";
+  }
   const r = f.reason.trim();
   if (r.length < 5) e.reason = "Say where you are and what the work is.";
   else if (r.length > 500) e.reason = "Keep it under 500 characters.";

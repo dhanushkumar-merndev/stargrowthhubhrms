@@ -327,3 +327,26 @@ describe("Holiday calendar", () => {
     await waitFor(() => expect(calls.some((c) => c.path === "/rpc/list_holidays" && (c.body as { p_year: number }).p_year === 2027)).toBe(true));
   });
 });
+
+describe("Leave hub", () => {
+  it("shows the five sections as tabs and opens the one in the address", async () => {
+    mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_leave_balances": () => ok({ balances: [], leave_year: 2026, leave_year_start_month: 1 }),
+      "/rpc/list_my_requests": () => ok([]),
+      "/rpc/list_holidays": () => ok({ year: 2026, target: 0, can_manage: false, can_set_weekly_off: false, published_count: 0, saturday_off_weeks: 0, holidays: [] }),
+    });
+    const { LeaveHub } = await import("@/components/screens/leave-hub");
+    wrap(<LeaveHub tab="holidays" />);
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Balance", "Apply", "History", "Work from home", "Holidays"]);
+    expect(screen.getByRole("tab", { name: "Holidays" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("No holidays published for this year")).toBeInTheDocument();
+    expect(screen.getAllByRole("heading", { name: "Leave & holidays" })).toHaveLength(1);
+    await userEvent.click(screen.getByRole("tab", { name: "Balance" }));
+    expect(await screen.findByText("No leave types yet")).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+    await userEvent.click(screen.getByRole("tab", { name: "History" }));
+    expect(window.location.search).toBe("?tab=history");
+  });
+});

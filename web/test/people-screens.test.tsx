@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Directory, ProfileScreen } from "@/components/screens/people";
-import { BankDetails, Documents, Payslips, PayrollUploads } from "@/components/screens/payroll";
+import { BankDetails, Documents, MySalary, PayslipHistory, PayrollUploads, newestFirst } from "@/components/screens/payroll";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
 
@@ -147,7 +147,7 @@ describe("Directory", () => {
   it("lists people with contact links, hides inactive teams and pages", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({
-      ...session(),
+      ...session("hr"),
       "/rpc/list_org_structure": () => ok(structure),
       "/rpc/list_directory": (b) => ok({ rows: [row(1), row(2)], total: 30, limit: 25, offset: (b as { p_offset: number }).p_offset }),
     });
@@ -164,7 +164,7 @@ describe("Directory", () => {
 
   it("debounces the search and shows an empty state", async () => {
     const user = userEvent.setup();
-    const calls = mockFetch({ ...session(), "/rpc/list_org_structure": () => ok(structure), "/rpc/list_directory": (b) => ok({ rows: (b as { p_search: string | null }).p_search ? [] : [row(2)], total: 0, limit: 25, offset: 0 }) });
+    const calls = mockFetch({ ...session("hr"), "/rpc/list_org_structure": () => ok(structure), "/rpc/list_directory": (b) => ok({ rows: (b as { p_search: string | null }).p_search ? [] : [row(2)], total: 0, limit: 25, offset: 0 }) });
     wrap(<Directory />);
     await screen.findByText("Person 2");
     await user.type(screen.getByLabelText("Search"), "zed");
@@ -175,7 +175,28 @@ describe("Directory", () => {
   });
 });
 
-describe("Payslips", () => {
+describe("Payslips (inside My salary)", () => {
+  it("sorts months newest first and shows them under the salary overview", async () => {
+    expect(newestFirst([{ salary_month: "2026-09-01" }, { salary_month: "2026-12-01" }, { salary_month: "2026-10-01" }, { salary_month: "2026-11-01" }]).map((s) => s.salary_month)).toEqual(["2026-12-01", "2026-11-01", "2026-10-01", "2026-09-01"]);
+    mockFetch({
+      ...session(),
+      "/rpc/get_my_salary": () => ok(salary()),
+      "/rpc/list_my_payslips": () =>
+        ok({
+          slots: [
+            { salary_month: "2026-09-01", status: "available", file_version_id: "a", published_at: "2026-10-01T05:00:00Z", replaced: false, revision_no: 1 },
+            { salary_month: "2026-11-01", status: "available", file_version_id: "b", published_at: "2026-12-01T05:00:00Z", replaced: false, revision_no: 1 },
+            { salary_month: "2026-10-01", status: "available", file_version_id: "c", published_at: "2026-11-01T05:00:00Z", replaced: false, revision_no: 1 },
+          ],
+        }),
+    });
+    wrap(<MySalary />);
+    const list = await screen.findByRole("list");
+    const rows = within(list).getAllByRole("button");
+    ["November 2026", "October 2026", "September 2026"].forEach((m, i) => expect(rows[i]).toHaveTextContent(m));
+    expect(screen.queryByRole("link", { name: "View payslips" })).not.toBeInTheDocument();
+  });
+
   it("only published months open, through the audited file path", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({
@@ -190,7 +211,7 @@ describe("Payslips", () => {
         }),
       "/files/fv1": () => [200, "%PDF"],
     });
-    wrap(<Payslips />);
+    wrap(<PayslipHistory />);
     const oct = await screen.findByRole("button", { name: /October 2026/ });
     expect(screen.getByRole("button", { name: /September 2026/ })).toBeDisabled();
     expect(screen.getByText(/Archived — ask HR/)).toBeInTheDocument();
@@ -202,7 +223,7 @@ describe("Payslips", () => {
 
   it("an empty history shows the empty state", async () => {
     mockFetch({ ...session(), "/rpc/list_my_payslips": () => ok({ slots: [] }) });
-    wrap(<Payslips />);
+    wrap(<PayslipHistory />);
     expect(await screen.findByText("No payslips yet")).toBeInTheDocument();
   });
 });

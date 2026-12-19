@@ -48,12 +48,12 @@ const EVERYONE: Shortcut[] = [
   { href: "/work", label: "Daily report", art: "edit_note" },
   { href: "/attendance", label: "My attendance", art: "tile_my_attendance" },
   { href: "/requests", label: "My requests", art: "tile_my_requests" },
-  { href: "/payslips", label: "Payslips", art: "receipt_long" },
+  { href: "/salary", label: "My salary", art: "receipt_long" },
   { href: "/holidays", label: "Holidays", art: "holiday_calendar" },
 ];
 
 const HR: Shortcut[] = [
-  { href: "/approvals", label: "Review requests", art: "tile_review_requests" },
+  { href: "/approvals", label: "Request center", art: "tile_review_requests" },
   { href: "/attendance/fixes", label: "Punch fixes", art: "fact_check" },
   { href: "/employees", label: "Employees", art: "groups" },
   { href: "/devices", label: "Machines", art: "fingerprint" },

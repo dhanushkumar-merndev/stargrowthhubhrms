@@ -50,7 +50,7 @@ const plainDays = (units: number | null | undefined) => {
   return String(d);
 };
 
-export function LeaveBalances() {
+export function LeaveBalances({ embedded = false }: { embedded?: boolean } = {}) {
   const [year, setYear] = useState<number | null>(null);
   const bal = useRpc<Balances>("get_leave_balances", { p_leave_year: year });
   const history = useRpc<RequestRow[]>("list_my_requests", { p_kind: "leave", p_limit: 10 });
@@ -58,7 +58,7 @@ export function LeaveBalances() {
 
   return (
     <>
-      <PageTitle title="Leave" back="/action" />
+      {!embedded && <PageTitle title="Leave" back="/action" />}
       <div className="mx-auto flex max-w-xl flex-col gap-3 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-5xl">
         {shown != null && (
           <div className="flex items-center">
@@ -206,7 +206,7 @@ function usePreview(typeId: string, start: string, end: string, startSlot: Slot,
   return { preview: current, loading: !!key && !current };
 }
 
-export function LeaveApply({ editId, now = new Date() }: { editId?: string; now?: Date }) {
+export function LeaveApply({ editId, now = new Date(), embedded = false }: { editId?: string; now?: Date; embedded?: boolean }) {
   const router = useRouter();
   const { context } = useSession();
   const isAdmin = caps(context).isAdmin;
@@ -306,7 +306,7 @@ export function LeaveApply({ editId, now = new Date() }: { editId?: string; now?
   }
   return (
     <>
-      <PageTitle title={title} back={editId ? `/requests/${editId}` : "/action"} />
+      {!embedded && <PageTitle title={title} back={editId ? `/requests/${editId}` : "/action"} />}
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         {done ? (
           <SectionCard className="bg-success-soft">
@@ -472,7 +472,7 @@ export function LeaveApply({ editId, now = new Date() }: { editId?: string; now?
 
 /* ───────────────────────── Holidays ───────────────────────── */
 
-export function HolidayCalendar({ initialYear, now = new Date() }: { initialYear?: number; now?: Date }) {
+export function HolidayCalendar({ initialYear, now = new Date(), embedded = false }: { initialYear?: number; now?: Date; embedded?: boolean }) {
   const { context } = useSession();
   const today = todayIn(context?.org.timezone ?? "Asia/Kolkata", now);
   const [year, setYear] = useState(initialYear ?? Number(today.slice(0, 4)));
@@ -505,7 +505,7 @@ export function HolidayCalendar({ initialYear, now = new Date() }: { initialYear
 
   return (
     <>
-      <PageTitle title="Holiday calendar" back="/action" />
+      {!embedded && <PageTitle title="Holiday calendar" back="/action" />}
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         <div className="flex items-center justify-between">
           <Button variant="text" onClick={() => setYear(year - 1)} aria-label="Previous year">

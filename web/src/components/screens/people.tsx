@@ -4,6 +4,7 @@
 // and people_screen.dart (directory).
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { shiftDaysLabel } from "@/lib/admin";
 import { ApiError, newOperationId, rpc } from "@/lib/api";
@@ -329,7 +330,19 @@ function PhotoSheet({ employeeId, onClose, onSaved }: { employeeId: string; onCl
 
 const PAGE = 25;
 
+/** The staff directory is for HR and Admin (employees no longer have a "My Workmates" page). */
 export function Directory({ initial = {} }: { initial?: { q?: string; team?: string; page?: string } }) {
+  const { context } = useSession();
+  const router = useRouter();
+  const staff = caps(context).isHrOrAdmin;
+  useEffect(() => {
+    if (context && !staff) router.replace("/home");
+  }, [context, staff, router]);
+  if (!context || !staff) return <LoadingState />;
+  return <DirectoryList initial={initial} />;
+}
+
+function DirectoryList({ initial }: { initial: { q?: string; team?: string; page?: string } }) {
   // Search, team and page live in the address bar so Back/Forward keep them.
   const [q, setQ] = useQueryState("q", initial.q, "");
   const [search, setSearch] = useState(q);

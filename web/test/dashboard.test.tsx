@@ -94,6 +94,7 @@ describe("Home dashboard", () => {
     expect(screen.queryByText("Everyone today")).not.toBeInTheDocument();
     expect(screen.queryByText("My team today")).not.toBeInTheDocument();
     expect(screen.queryByText("Team today")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "My space" }).querySelectorAll("a")).toHaveLength(3);
     const quick = screen.getByRole("region", { name: "Quick actions" });
     expect(within(quick).getAllByRole("link").map((a) => a.getAttribute("href"))).toContain("/attendance/today");
   });
@@ -168,8 +169,8 @@ describe("Home dashboard", () => {
     const who = screen.getByRole("link", { name: /Team today/ });
     expect(who).toHaveAttribute("href", "/reports/hours");
     expect(within(who).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["4On time", "1Late", "2Not in yet", "1Away"]);
-    expect(screen.getByRole("link", { name: /Payslips.*Oct 2026 is ready/ })).toHaveAttribute("href", "/payslips");
-    expect(screen.getByRole("link", { name: /Upcoming holidays.*Christmas · 25 Dec · \+1 more/ })).toHaveAttribute("href", "/holidays");
+    expect(screen.getByRole("link", { name: /My salary.*Oct 2026 payslip is ready/ })).toHaveAttribute("href", "/salary");
+    expect(screen.getByRole("link", { name: /Upcoming holidays.*Christmas · 25 Dec · \+1 more/ })).toHaveAttribute("href", "/leave?tab=holidays");
   });
 });
 
@@ -182,7 +183,7 @@ describe("sidebar", () => {
     const nav = screen.getByRole("navigation", { name: "Sidebar" });
     expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
     expect(within(nav).getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
-    expect(within(nav).getByRole("link", { name: "Review requests" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Request center" })).toBeInTheDocument();
   });
   it("print pages have no sidebar", async () => {
     path = "/attendance/print";
@@ -193,8 +194,8 @@ describe("sidebar", () => {
   });
 });
 
-const EMPLOYEE_SHORTCUTS = ["/attendance/today", "/leave/apply", "/tasks", "/work", "/attendance", "/requests", "/payslips", "/holidays"];
-const STAFF_SHORTCUTS = ["/attendance/today", "/leave/apply", "/tasks", "/work", "/approvals", "/attendance/fixes", "/employees", "/devices", "/work?tab=team", "/attendance/outdoor", "/attendance", "/requests", "/payslips", "/holidays"];
+const EMPLOYEE_SHORTCUTS = ["/attendance/today", "/leave/apply", "/tasks", "/work", "/attendance", "/requests", "/salary", "/holidays"];
+const STAFF_SHORTCUTS = ["/attendance/today", "/leave/apply", "/tasks", "/work", "/approvals", "/attendance/fixes", "/employees", "/devices", "/work?tab=team", "/attendance/outdoor", "/attendance", "/requests", "/salary", "/holidays"];
 
 // Flush the old deferred usage read too, so these tests catch a reorder that
 // happens just after the initial render rather than passing on the first frame.
@@ -223,7 +224,7 @@ describe("shortcut positions", () => {
     }
 
     view.unmount();
-    window.localStorage.setItem("hrms.usage.v1", JSON.stringify({ "/payslips": 100 }));
+    window.localStorage.setItem("hrms.usage.v1", JSON.stringify({ "/salary": 100 }));
     wrap(<Gate>reloaded page</Gate>);
     await screen.findByText("reloaded page");
     await settled();

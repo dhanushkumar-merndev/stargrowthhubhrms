@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,13 +80,15 @@ describe("punch rules", () => {
     expect(clockIn("2026-11-16T03:35:00Z", TZ)).toBe("09:05");
     expect(clockIn(null, TZ)).toBe("");
   });
-  it("menus: one Punch in / out entry (office and outdoor); HR gets the review lists", () => {
+  it("menus: one Punch in / out entry (office and outdoor); HR decides them all in the Request center", () => {
     const labels = (role: "employee" | "hr") => actionScopes(caps(ctx(role))).flatMap((s) => s.items.map((i) => i.label));
     expect(labels("employee")).toContain("Punch in / out");
     expect(labels("employee")).not.toContain("Outdoor punch-in");
     expect(labels("employee")).not.toContain("My punch");
     expect(labels("employee")).not.toContain("Punch fix requests");
-    expect(labels("hr")).toEqual(expect.arrayContaining(["Punch fix requests", "Outdoor punch-ins"]));
+    expect(labels("hr")).toContain("Request center");
+    expect(labels("hr")).not.toContain("Punch fix requests");
+    expect(labels("hr")).not.toContain("Outdoor punch-ins");
   });
 });
 
@@ -249,8 +251,53 @@ describe("Outdoor punch-in", () => {
     expect(up.query.get("class")).toBe("correction_attachment");
     expect(calls.find((c) => c.path === "/rpc/outdoor_punch_in")!.body).toEqual({
       p_reason: "Client visit at Anna Nagar", p_photo_file_version_id: "v9", p_latitude: 13.08, p_longitude: 80.27,
+      p_date: "2026-11-16", p_time: null,
     });
   });
+
+  it("asks for a day and the time started: a past day needs a time, and both are sent", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_my_punch_day": () => ok(pday({})),
+      "/files": () => [201, { data: { file_version_id: "v9" } }],
+      "/rpc/get_my_half_day": () => ok(null),
+      "/rpc/outdoor_punch_in": () => ok(outdoor({ status: "pending", requested: true })),
+    });
+    wrap(<OutdoorPunchIn locate={vi.fn(async () => null)} now={NOW} />);
+    await screen.findByRole("button", { name: "Send for approval" });
+    await user.type(screen.getByLabelText("Where are you, and what is the work?"), "Client visit at Anna Nagar");
+    await user.upload(screen.getByLabelText("Photo as proof"), new File(["jpegbytes"], "site.jpg", { type: "image/jpeg" }));
+    fireEvent.change(within(screen.getByRole("form", { name: "Outdoor punch-in" })).getByLabelText("Day"), { target: { value: "2026-11-13" } });
+    await user.click(screen.getByRole("button", { name: "Send for approval" }));
+    expect(screen.getByText("Say what time you started.")).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/rpc/outdoor_punch_in")).toBe(false);
+    fireEvent.change(screen.getByLabelText("Started at"), { target: { value: "09:30" } });
+    await user.click(screen.getByRole("button", { name: "Send for approval" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/outdoor_punch_in")!.body).toMatchObject({ p_date: "2026-11-13", p_time: "09:30" }));
+  });
+
+  it("the time rules: not the future, not more than 7 days back, a past day needs a time", () => {
+    const f = { reason: "Client visit", photo: new File(["x"], "a.jpg"), today: "2026-11-16", nowClock: "11:30" };
+    expect(outdoorErrors({ ...f, date: "2026-11-17" })).toEqual({ date: "That day has not happened yet." });
+    expect(outdoorErrors({ ...f, date: "2026-11-08" })).toEqual({ date: "Pick today or one of the last 7 days." });
+    expect(outdoorErrors({ ...f, date: "2026-11-09", time: "10:00" })).toEqual({});
+    expect(outdoorErrors({ ...f, date: "2026-11-15" })).toEqual({ time: "Say what time you started." });
+    expect(outdoorErrors({ ...f, date: "2026-11-16", time: "12:00" })).toEqual({ time: "That time has not happened yet." });
+    expect(outdoorErrors({ ...f, date: "2026-11-16", time: "09:00" })).toEqual({});
+    expect(outdoorErrors({ ...f, date: "2026-11-16" })).toEqual({});
+  });
+
+  it("an asked-for time is labelled on the card", async () => {
+    mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_my_half_day": () => ok(null),
+      "/rpc/get_my_punch_day": () => ok(pday({ can_outdoor_in: false, outdoor: outdoor({ status: "pending", requested: true, can_reject: false }) })),
+    });
+    wrap(<OutdoorPunchIn now={NOW} />);
+    expect(await screen.findByText(/the time you asked for/)).toBeInTheDocument();
+  });
+
   it("works without a location and shows refusals", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({

@@ -9,6 +9,7 @@ select test.standard_org();
 select test.as_anon();
 select test.throws($$select public.get_leave_balances()$$, '42501', 'anon cannot call get_leave_balances');
 select test.throws($$select public.list_review_queue()$$, '42501', 'anon cannot call list_review_queue');
+select test.throws($$select public.list_request_center()$$, '42501', 'anon cannot call list_request_center');
 select test.throws($$select * from hrms.employees$$, '42501', 'anon cannot read hrms schema');
 
 -- authenticated cannot touch tables directly, even its own rows.

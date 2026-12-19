@@ -88,12 +88,12 @@ export function SalaryCard({ s, editable, onEdit }: { s: Salary; editable?: bool
 
 export function MySalary() {
   const q = useRpc<Salary>("get_my_salary", {});
-  if (q.error) return <><PageTitle title="Salary" back="/action" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="Salary" back="/action" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title="My salary" back="/action" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title="My salary" back="/action" /><LoadingState /></>;
   const req = q.data.bank_request && PENDING.includes(q.data.bank_request.state) ? q.data.bank_request : null;
   return (
     <>
-      <PageTitle title="Salary" back="/action" />
+      <PageTitle title="My salary" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         {req && (
           <Banner tone="info">
@@ -107,9 +107,10 @@ export function MySalary() {
         <Link href="/salary/bank-details" className="inline-flex min-h-12 items-center justify-center rounded-button border border-border font-semibold text-primary">
           {req ? "Edit bank change request" : q.data.profile?.account_last4 ? "Change bank account" : "Add bank account"}
         </Link>
-        <Link href="/payslips" className="text-center font-semibold text-primary">
-          View payslips
-        </Link>
+        <section aria-label="Payslips" className="flex flex-col gap-2">
+          <h2 className="text-title-md font-semibold">Payslips</h2>
+          <PayslipHistory />
+        </section>
       </div>
     </>
   );
@@ -213,13 +214,18 @@ export function BankDetails({ onDone }: { onDone?: () => void }) {
 
 /* ───────────────────────── Payslips ───────────────────────── */
 
-export function Payslips() {
+/** Months, newest first (December before November); the server already sorts, this keeps it true. */
+export function newestFirst<T extends { salary_month: string }>(slots: T[]): T[] {
+  return [...slots].sort((a, b) => (a.salary_month < b.salary_month ? 1 : a.salary_month > b.salary_month ? -1 : 0));
+}
+
+/** The monthly payslip records, shown under My salary. Only the person's own are returned by the server. */
+export function PayslipHistory() {
   const q = useRpc<{ slots: PayslipSlot[] }>("list_my_payslips", {});
   const [open, setOpen] = useState<PayslipSlot | null>(null);
   return (
     <>
-      <PageTitle title="Payslips" back="/action" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-2 p-page">
+      <div className="flex flex-col gap-2">
         {q.error ? (
           <ErrorState message={msg(q.error, "Could not load payslips.")} onRetry={() => q.mutate()} />
         ) : !q.data ? (
@@ -228,7 +234,7 @@ export function Payslips() {
           <EmptyState art="payslip" title="No payslips yet" />
         ) : (
           <ul className="flex flex-col gap-2">
-            {q.data.slots.map((s) => {
+            {newestFirst(q.data.slots).map((s) => {
               const st = payslipStatus(s.status);
               const can = s.status === "available" && !!s.file_version_id;
               return (

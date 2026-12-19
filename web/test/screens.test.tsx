@@ -344,7 +344,7 @@ describe("tabs", () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
     wrap(<Action />);
     const leave = await screen.findByRole("region", { name: "Leave & holidays" });
-    expect(within(leave).getByRole("link", { name: /Apply for leave/ })).toHaveAttribute("href", "/leave/apply");
+    expect(within(leave).getByRole("link", { name: /Apply for leave/ })).toHaveAttribute("href", "/leave?tab=apply");
     expect(screen.getByRole("region", { name: "Me & company" })).toBeInTheDocument();
     expect(screen.queryByRole("tab")).toBeNull();
   });
@@ -378,7 +378,7 @@ describe("tabs", () => {
     const tabs = await screen.findAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["User", "HR"]);
     await userEvent.click(tabs[1]);
-    expect(screen.getByRole("link", { name: /Review requests/ })).toHaveAttribute("href", "/approvals");
+    expect(screen.getByRole("link", { name: /Request center/ })).toHaveAttribute("href", "/approvals");
     expect(screen.queryByRole("link", { name: /Organization/ })).toBeNull();
   });
 
@@ -394,17 +394,17 @@ describe("tabs", () => {
     expect(await screen.findByText("2 waiting for approval")).toBeInTheDocument();
     await userEvent.click((await screen.findAllByRole("tab"))[1]);
     expect(await screen.findByText("4 waiting for your decision")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Review requests/ })).toHaveTextContent("4");
+    expect(screen.getByRole("link", { name: /Request center/ })).toHaveTextContent("4");
   });
 
   it("Home greets by first name and shows the office clock", async () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
     wrap(<Home now={new Date("2026-11-14T03:30:00Z")} />);
     expect(await screen.findByRole("heading", { name: "Hello Asha 👋" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "My profile" })).toHaveTextContent("AR");
+    expect(screen.getByRole("link", { name: "Asha Rao, profile photo" })).toHaveTextContent("AR");
     expect(within(screen.getByRole("region", { name: "Today" })).getByRole("img", { name: "Office time 9:00 AM, morning" })).toBeInTheDocument();
     const quick = screen.getByRole("region", { name: "Quick actions" });
-    expect(within(quick).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/leave/apply", "/attendance/today", "/attendance", "/requests"]);
+    expect(within(quick).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/leave?tab=apply", "/attendance/today", "/attendance", "/requests"]);
   });
 });
 

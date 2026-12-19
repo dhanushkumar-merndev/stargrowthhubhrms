@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApprovalDetail, MyRequestDetail, MyRequests, ReviewQueue } from "@/components/screens/requests";
+import { ApprovalDetail, MyRequestDetail, MyRequests, RequestCenter } from "@/components/screens/requests";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
 
@@ -166,47 +166,99 @@ describe("Request detail (owner)", () => {
   });
 });
 
-describe("Review queue", () => {
-  it("is closed to employees", async () => {
-    const calls = mockFetch({ ...session("employee"), "/rpc/list_review_queue": () => ok([]) });
-    wrap(<ReviewQueue />);
+describe("Request center", () => {
+  const summary = { waiting: 7, approved: 3, rejected: 1, by_kind: { leave: 4 }, outdoor_waiting: 2, punch_fixes_waiting: 1 };
+  const structure = { departments: [{ id: "d1", name: "Ops", active: true }, { id: "d2", name: "Old", active: false }], teams: [], offices: [], shifts: [] };
+  const rpcs = (role: "employee" | "hr" | "admin", rows: unknown[] = [row(1)]) => ({
+    ...session(role),
+    "/rpc/request_center_summary": () => ok(summary),
+    "/rpc/list_org_structure": () => ok(structure),
+    "/rpc/list_request_center": () => ok(rows),
+  });
+
+  it("is closed to employees and asks the server for nothing", async () => {
+    const calls = mockFetch(rpcs("employee"));
+    wrap(<RequestCenter />);
     expect(await screen.findByText("Only HR or Admin can review requests")).toBeInTheDocument();
-    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/rpc/list_review_queue").every((c) => (c.body as { p_scope: string }).p_scope === "mine")).toBe(true);
+    expect(calls.some((c) => c.path === "/rpc/list_request_center" || c.path === "/rpc/request_center_summary")).toBe(false);
   });
 
-  it("HR sees their queue and the no-approver pool; pills and the sheet change the query", async () => {
-    const calls = mockFetch({ ...session("hr"), "/rpc/list_review_queue": () => ok([row(1)]) });
-    wrap(<ReviewQueue />);
+  it("shows the totals and lists waiting requests; inactive departments are not offered", async () => {
+    mockFetch(rpcs("hr"));
+    wrap(<RequestCenter />);
     expect(await screen.findByText("Ravi Kumar · EMP002")).toBeInTheDocument();
+    const totals = screen.getByRole("region", { name: "Request totals" });
+    expect(await within(totals).findByText("7")).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Old" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(expect.arrayContaining(["Requests", "Half days", "Outdoor punch-ins", "Punch fixes"]));
+  });
+
+  const outdoor = (over: Record<string, unknown> = {}) => ({ ...row(2), id: "o1", kind: "outdoor", state: "submitted", reason: "Client visit", start_date: "2026-12-18", end_date: "2026-12-18", ...over });
+
+  it("decides an outdoor punch-in right here: approve sends the server review, a reject needs a reason", async () => {
+    const user = userEvent.setup();
+    let n = 0;
+    const calls = mockFetch({ ...rpcs("hr", []), "/rpc/list_request_center": () => ok(n++ === 0 ? [outdoor()] : []), "/rpc/review_outdoor_punch": () => ok({ status: "counted" }) });
+    wrap(<RequestCenter />);
+    expect(await screen.findByText("“Client visit”")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Reject outdoor punch-in/ }));
+    const sheet = screen.getByRole("dialog", { name: "Why is it not approved?" });
+    await user.click(within(sheet).getByRole("button", { name: "Not approve" }));
+    expect(within(sheet).getByText(/Say why it is not approved/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/rpc/review_outdoor_punch")).toBe(false);
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: /Approve outdoor punch-in/ }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/review_outdoor_punch")!.body).toMatchObject({ p_id: "o1", p_approve: true, p_note: null }));
+    expect(await screen.findByText("Nothing waiting for you")).toBeInTheDocument();
+  });
+
+  it("a punch fix goes to the punch-fix review and shows the server's refusal", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({ ...rpcs("admin", []), "/rpc/list_request_center": () => ok([outdoor({ id: "f1", kind: "punch_fix" })]), "/rpc/review_punch_fix": () => fail(409, "CONFLICT", "This request was already handled.") });
+    wrap(<RequestCenter />);
+    await user.click(await screen.findByRole("button", { name: /Approve punch fix/ }));
+    expect(await screen.findByText("This request was already handled.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/review_punch_fix")!.body).toMatchObject({ p_id: "f1", p_approve: true });
+  });
+
+  it("decided rows show no buttons", async () => {
+    mockFetch({ ...rpcs("hr", []), "/rpc/list_request_center": () => ok([outdoor({ state: "approved" })]) });
+    wrap(<RequestCenter />);
+    await screen.findByText("“Client visit”");
+    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+  });
+
+  it("sends the status, type, employee, department and date filters to the server", async () => {
+    const calls = mockFetch(rpcs("admin"));
+    wrap(<RequestCenter />);
+    await screen.findByText("Ravi Kumar · EMP002");
+    await userEvent.click(screen.getByRole("tab", { name: "Approved" }));
     await userEvent.click(screen.getByRole("tab", { name: "Work from home" }));
-    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
-    const sheet = screen.getByRole("dialog", { name: "Filters" });
-    expect(within(sheet).queryByRole("button", { name: "Everyone" })).not.toBeInTheDocument();
-    await userEvent.click(within(sheet).getByRole("button", { name: "Completed" }));
-    await userEvent.click(within(sheet).getByRole("button", { name: "No approver" }));
-    await userEvent.click(within(sheet).getByRole("button", { name: "Done" }));
-    await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ p_scope: "unassigned", p_kind: "wfh", p_state: "completed" }));
-    expect(screen.getByRole("button", { name: "Filters, 2 active" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Employee"), "ravi");
+    await userEvent.selectOptions(screen.getByLabelText("Department"), "d1");
+    await userEvent.type(screen.getByLabelText("Submitted from"), "2026-12-01");
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === "/rpc/list_request_center").at(-1)!.body).toMatchObject({ p_state: "approved", p_kind: "wfh", p_search: "ravi", p_department_id: "d1", p_from: "2026-12-01", p_to: null }),
+    );
+    await waitFor(() => expect(calls.filter((c) => c.path === "/rpc/request_center_summary").at(-1)!.body).toMatchObject({ p_from: "2026-12-01" }));
   });
 
-  it("Admin can look at everyone and at requests with no approver", async () => {
-    const calls = mockFetch({ ...session("admin"), "/rpc/list_review_queue": () => ok([]) });
-    wrap(<ReviewQueue initialScope="unassigned" />);
-    expect(await screen.findByText("Nothing to review")).toBeInTheDocument();
-    expect(screen.getByText("Every pending request has an approver.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Filters, 1 active" }));
-    const sheet = screen.getByRole("dialog", { name: "Filters" });
-    expect(within(sheet).getByRole("button", { name: "No approver" })).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(within(sheet).getByRole("button", { name: "Everyone" }));
-    await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ p_scope: "all" }));
+  it("refuses an end date before the start date without asking the server", async () => {
+    const calls = mockFetch(rpcs("hr"));
+    wrap(<RequestCenter />);
+    await screen.findByText("Ravi Kumar · EMP002");
+    await userEvent.type(screen.getByLabelText("Submitted from"), "2026-12-10");
+    await userEvent.type(screen.getByLabelText("Submitted to"), "2026-12-01");
+    expect(await screen.findByText("The end date must be on or after the start date.")).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === "/rpc/list_request_center").every((c) => (c.body as { p_to: string | null }).p_to === null)).toBe(true);
   });
 
-  it("a non-admin cannot force another scope through the URL", async () => {
-    const calls = mockFetch({ ...session("hr"), "/rpc/list_review_queue": () => ok([]) });
-    wrap(<ReviewQueue initialScope="all" />);
-    await screen.findByText("Nothing to review");
-    expect(calls.filter((c) => c.path === "/rpc/list_review_queue").every((c) => (c.body as { p_scope: string }).p_scope === "mine")).toBe(true);
+  it("explains an empty filtered list", async () => {
+    mockFetch(rpcs("hr", []));
+    wrap(<RequestCenter />);
+    expect(await screen.findByText("Nothing waiting for you")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Employee"), "zzz");
+    expect(await screen.findByText("No requests match these filters")).toBeInTheDocument();
   });
 });
 

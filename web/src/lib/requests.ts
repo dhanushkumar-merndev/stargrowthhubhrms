@@ -31,6 +31,8 @@ export interface RequestRow {
   submitted_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Only on outdoor punch-ins and punch fixes shown in the request center. */
+  reason?: string | null;
 }
 
 export interface RequestEvent {
@@ -85,6 +87,8 @@ export const KIND_LABEL: Record<string, string> = {
   late_excuse: "Late arrival excuse",
   wfh: "Work from home",
   comp_off: "Comp-off",
+  outdoor: "Outdoor punch-in",
+  punch_fix: "Punch fix",
   bank_details: "Salary account",
   profile_details: "Profile details",
   employee_details: "Employee details",
@@ -101,6 +105,8 @@ export const KIND_ART: Record<string, { tile: string; art: string }> = {
   wfh: { tile: "bg-people-card", art: "home" },
   comp_off: { tile: "bg-leave-card", art: "event_available" },
   bank_details: { tile: "bg-salary-card", art: "bank" },
+  outdoor: { tile: "bg-attendance-card", art: "location_on" },
+  punch_fix: { tile: "bg-attendance-card", art: "schedule" },
 };
 
 /** "Casual Leave", "Work from home"… */

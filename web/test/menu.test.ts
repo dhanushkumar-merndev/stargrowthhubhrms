@@ -12,15 +12,22 @@ const hrefs = (role: Role) => scopes(role).flatMap((s) => s.items.map((i) => i.h
 describe("three-role RBAC in the one menu (Actions)", () => {
   it("employees see only their own group, with every self-service screen that Explore used to hold", () => {
     expect(scopes("employee").map((s) => s.scope)).toEqual(["user"]);
-    for (const x of ["/attendance/today", "/attendance", "/leave/apply", "/leave", "/holidays", "/salary", "/payslips", "/requests", "/profile", "/people", "/documents", "/policies", "/settings"])
+    for (const x of ["/attendance/today", "/attendance", "/leave?tab=apply", "/leave", "/leave?tab=holidays", "/salary", "/requests", "/profile", "/documents", "/policies", "/settings"])
       expect(hrefs("employee")).toContain(x);
     expect(labels("employee")).not.toContain("Payroll uploads");
     expect(labels("employee")).not.toContain("Employees");
   });
+  it("My Workmates is gone and salary and payslips are one entry", () => {
+    for (const r of ["employee", "hr", "admin"] as const) {
+      expect(hrefs(r)).not.toContain("/people");
+      expect(hrefs(r)).not.toContain("/payslips");
+    }
+    expect(labels("employee")).toContain("My salary & payslips");
+  });
   it("HR gets approvals, team, people and holidays, but not Admin-only setup", () => {
     expect(scopes("hr").map((s) => s.scope)).toEqual(["user", "hr"]);
     const l = labels("hr");
-    for (const x of ["Review requests", "Outdoor punch-ins", "Payroll uploads", "Employees", "Import from Excel", "Teams", "Shifts", "Roles", "Attendance machines", "Holidays & Saturdays off", "Workspace", "Who's in"]) expect(l).toContain(x);
+    for (const x of ["Request center", "Mark a half day", "Payroll uploads", "Employees", "Import from Excel", "Teams", "Shifts", "Roles", "Attendance machines", "Holidays & Saturdays off", "Workspace", "Who's in"]) expect(l).toContain(x);
     for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Leave types", "Audit history"]) expect(l).not.toContain(x);
   });
   it("Admin sees everything", () => {

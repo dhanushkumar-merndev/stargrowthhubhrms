@@ -1,0 +1,84 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { SWRConfig } from "swr";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { HalfDays } from "@/components/screens/half-day";
+import { SessionProvider } from "@/lib/session";
+import { ctx, mockFetch, ok } from "./helpers";
+
+function wrap(ui: React.ReactNode) {
+  return render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <SessionProvider>{ui}</SessionProvider>
+    </SWRConfig>,
+  );
+}
+afterEach(() => vi.restoreAllMocks());
+
+const person = { id: "e2", code: "EMP002", name: "Ravi Kumar", designation: null, position_label: "member", role: "employee", business_email: null, business_phone: null, avatar_file_version_id: null, department: null, team: null, status: "active" };
+const NOW = new Date("2026-12-19T05:00:00Z");
+
+const base = (over: Record<string, unknown> = {}) => ({
+  "/rpc/get_session_context": () => ok(ctx("hr")),
+  "/rpc/list_half_days": () => ok([]),
+  "/rpc/list_employees": () => ok({ rows: [person], total: 1, limit: 25, offset: 0 }),
+  ...over,
+});
+
+describe("Half days", () => {
+  it("offers exactly two options, first half and second half", async () => {
+    mockFetch(base());
+    wrap(<HalfDays now={NOW} />);
+    const form = await screen.findByRole("form", { name: "Mark a half day" });
+    expect(within(form).getAllByRole("radio").map((r) => (r as HTMLInputElement).value)).toEqual(["first", "second"]);
+    expect(within(form).getByLabelText(/First half/)).toBeInTheDocument();
+    expect(within(form).getByLabelText(/Second half/)).toBeInTheDocument();
+    expect(await screen.findByText("No half days marked")).toBeInTheDocument();
+  });
+
+  it("checks the form before asking the server", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(base());
+    wrap(<HalfDays now={NOW} />);
+    await user.click(await screen.findByRole("button", { name: "Mark half day" }));
+    expect(screen.getByText("Choose the employee.")).toBeInTheDocument();
+    expect(screen.getByText("Choose the first half or the second half.")).toBeInTheDocument();
+    expect(screen.getByText("Give a reason (at least 5 characters).")).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/rpc/mark_half_day")).toBe(false);
+  });
+
+  it("shows what the server refuses, and lists then removes a half day", async () => {
+    const user = userEvent.setup();
+    let listed = [{ id: "h1", date: "2026-12-18", half: "second", reason: "Doctor visit", employee: { id: "e2", code: "EMP002", name: "Ravi Kumar" }, marked_by: "Hema", created_at: "2026-12-18T05:00:00Z" }];
+    const calls = mockFetch(base({
+      "/rpc/list_half_days": () => ok(listed),
+      "/rpc/remove_half_day": () => {
+        listed = [];
+        return ok({ id: "h1" });
+      },
+    }));
+    wrap(<HalfDays now={NOW} />);
+    expect(await screen.findByText(/Second half · by Hema/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Remove half day for Ravi Kumar/ }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/remove_half_day")!.body).toMatchObject({ p_id: "h1" }));
+    expect(await screen.findByText("No half days marked")).toBeInTheDocument();
+  });
+});
+
+describe("Half day notice on my own day", () => {
+  it("says which half is excused and which half I work", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_my_half_day": () => ok({ id: "h1", date: "2026-12-18", half: "first", reason: "Doctor visit", marked_by: "Hema" }) });
+    const { HalfDayNotice } = await import("@/components/screens/half-day");
+    wrap(<HalfDayNotice date="2026-12-18" />);
+    expect(await screen.findByText(/Half day: first half is excused/)).toBeInTheDocument();
+    expect(screen.getByText(/second half only/)).toBeInTheDocument();
+    expect(screen.getByText(/Marked by Hema/)).toBeInTheDocument();
+  });
+
+  it("shows nothing on a normal day", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_my_half_day": () => ok(null) });
+    const { HalfDayNotice } = await import("@/components/screens/half-day");
+    wrap(<HalfDayNotice date="2026-12-18" />);
+    await waitFor(() => expect(screen.queryByText(/Half day:/)).not.toBeInTheDocument());
+  });
+});

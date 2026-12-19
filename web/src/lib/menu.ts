@@ -61,30 +61,25 @@ export function actionScopes(c: Caps): MenuScope[] {
   const u = (section: string, label: string, subtitle: string, href: string, art: string, tile: string) => user.push({ section, label, subtitle, href, art, tile });
   u("Attendance", "Punch in / out", "In the office or outside, see today and fix a time", "/attendance/today", "tile_fix_punch", lav);
   u("Attendance", "My attendance", "Your days, hours and late marks", "/attendance", "tile_my_attendance", lav);
-  u("Attendance", "Work from home", "Ask HR to work from home on some days", "/requests/new/wfh", "home", lav);
+  u("Attendance", "Work from home", "Ask HR to work from home on some days", "/leave?tab=wfh", "home", lav);
   u("Attendance", "Excuse a late arrival", "Late for a reason? Ask HR not to count it", "/requests/new/late", "schedule", lav);
   u("Attendance", "Request comp-off", "Worked on a holiday or day off? Get the day back", "/requests/new/comp-off", "event_available", lav);
-  u("Leave & holidays", "Apply for leave", "Casual, paid or unpaid leave", "/leave/apply", "tile_apply_leave", cyan);
+  u("Leave & holidays", "Apply for leave", "Casual, paid or unpaid leave", "/leave?tab=apply", "tile_apply_leave", cyan);
   u("Leave & holidays", "Leave balance & history", "What you have used and have left", "/leave", "tile_leave_balance", cyan);
-  u("Leave & holidays", "Holiday calendar", "Office holidays and Saturdays off this year", "/holidays", "holiday_calendar", cyan);
-  u("Salary", "My salary", "Monthly salary, bank and total received", "/salary", "tile_my_salary", peach);
-  u("Salary", "Payslips", "Download your monthly payslips", "/payslips", "tile_payslips", peach);
+  u("Leave & holidays", "Holiday calendar", "Office holidays and Saturdays off this year", "/leave?tab=holidays", "holiday_calendar", cyan);
+  u("Salary", "My salary & payslips", "Your salary, bank details and every monthly payslip", "/salary", "tile_my_salary", peach);
   u("Requests & work", "My requests", "Track everything you sent", "/requests", "tile_my_requests", teal);
   u("Requests & work", "My tasks", "Work given to you, and your own to-dos", "/tasks", "task_alt", teal);
   u("Requests & work", "Daily work report", "Write what you did today, with details", "/work", "edit_note", teal);
   u("Me & company", "My profile", "Your personal, job and bank details", "/profile", "person", pink);
-  u("Me & company", "My workmates", "Find a colleague and their contact", "/people", "groups", pink);
   u("Me & company", "Documents", "Your letters and files from HR", "/documents", "description", docs);
   u("Me & company", "Company policies", "Rules everyone works by", "/policies", "policy", docs);
   u("Me & company", "Settings", "Password, two-step sign-in and alerts", "/settings", "settings", docs);
 
   const hr: ActionItem[] = [];
   const h = (section: string, label: string, subtitle: string, href: string, art: string, tile: string) => hr.push({ section, label, subtitle, href, art, tile });
-  if (c.canReview) h("Approvals", "Review requests", "Leave, fixes, WFH and late excuses", "/approvals", "tile_review_requests", teal);
-  if (c.isHrOrAdmin) {
-    h("Approvals", "Outdoor punch-ins", "Approve or reject punch-ins from outside", "/attendance/outdoor", "location", lav);
-    h("Approvals", "Punch fix requests", "Approve or reject asked time fixes", "/attendance/fixes", "fact_check", lav);
-  }
+  if (c.canReview) h("Approvals", "Request center", "Leave, WFH, late arrivals, outdoor punch-ins and punch fixes in one inbox", "/approvals", "tile_review_requests", teal);
+  if (c.isHrOrAdmin) h("Approvals", "Mark a half day", "First half or second half, set by HR", "/approvals?view=halfdays", "schedule", lav);
   if (c.hasWorkspace) h("Team today", "Workspace", "Team status, approvals and hours", "/workspace", "grid_view", lav);
   if (c.hasWorkspace) h("Team today", "Who's in", "Live punches from the machines", "/devices/live", "person_search", lav);
   if (c.canTeamReports) h("Team today", "Team hours", "Who is in and hours worked", "/reports/hours", "tile_team_hours", lav);

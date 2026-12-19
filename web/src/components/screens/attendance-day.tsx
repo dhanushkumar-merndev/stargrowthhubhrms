@@ -7,6 +7,7 @@ import Link from "next/link";
 import { clock, dayLabel, dayStatus, duration, leaveSlotLabel, sourceLabel, type DayRow } from "@/lib/attendance";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
+import { HalfDayNotice } from "./half-day";
 import { ActionRow, EmptyState, ErrorState, LoadingState, PageTitle, SectionCard, StatusChip } from "../ui";
 
 interface Day extends DayRow {
@@ -31,6 +32,7 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
     <>
       <PageTitle title={dayLabel(date)} back={employeeId ? undefined : "/attendance"} />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+        {!employeeId && <HalfDayNotice date={date} />}
         {q.error ? (
           <ErrorState message={q.error.message} onRetry={() => void q.mutate()} />
         ) : !d ? (

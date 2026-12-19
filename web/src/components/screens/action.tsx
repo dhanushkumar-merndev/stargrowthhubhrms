@@ -66,7 +66,7 @@ export function Action({ tab }: { tab?: string }) {
   const index = Math.max(0, scopes.findIndex((s) => s.scope === selected));
   const active = scopes[index];
   const live = (it: ActionItem): ActionItem & { badge?: string } => {
-    if (it.href === "/leave/apply" && leftUnits !== null) return { ...it, subtitle: `${daysLabel(leftUnits)} of paid leave left` };
+    if (it.href === "/leave?tab=apply" && leftUnits !== null) return { ...it, subtitle: `${daysLabel(leftUnits)} of paid leave left` };
     if (it.href === "/requests") return pending > 0 ? { ...it, subtitle: `${pending} waiting for approval`, badge: String(pending) } : it;
     if (it.href === "/approvals")
       return reviews > 0 ? { ...it, subtitle: `${reviews} waiting for your decision`, badge: String(reviews) } : { ...it, subtitle: "Nothing waiting right now" };

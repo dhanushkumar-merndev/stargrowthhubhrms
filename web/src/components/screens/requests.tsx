@@ -19,8 +19,6 @@ import {
   MY_STATES,
   myEmptyTitle,
   REVIEW_KINDS,
-  REVIEW_SCOPES,
-  REVIEW_STATES,
   appendPage,
   currentPayload,
   editHref,
@@ -41,8 +39,11 @@ import {
 import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
+import { useQueryState } from "@/lib/url-state";
+import type { OrgStructure } from "@/lib/people";
 import { Glyph } from "../glyphs";
-import { Art, Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, cx } from "../ui";
+import { HalfDays } from "./half-day";
+import { Art, Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 
 const LIMIT = 25;
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -106,7 +107,7 @@ function usePaged(name: string | null, args: Record<string, unknown>, atKey: str
   return { rows, error: first.error, moreError: error, hasMore: lastFull, busy, more, reload };
 }
 
-function List({ paged, empty, href, showWho }: { paged: ReturnType<typeof usePaged>; empty: React.ReactNode; href: (r: RequestRow) => string; showWho?: boolean }) {
+function List({ paged, empty, href, showWho, row }: { paged: ReturnType<typeof usePaged>; empty: React.ReactNode; href: (r: RequestRow) => string; showWho?: boolean; row?: (r: RequestRow) => React.ReactNode }) {
   if (paged.error) return <ErrorState message={msg(paged.error, "Could not load requests.")} onRetry={() => paged.reload()} />;
   if (!paged.rows) return <LoadingState />;
   if (paged.rows.length === 0) return <>{empty}</>;
@@ -115,7 +116,7 @@ function List({ paged, empty, href, showWho }: { paged: ReturnType<typeof usePag
       <ul className="flex flex-col gap-2">
         {paged.rows.map((r) => (
           <li key={r.id}>
-            <RequestCard r={r} href={href(r)} showWho={showWho} />
+            {row?.(r) ?? <RequestCard r={r} href={href(r)} showWho={showWho} />}
           </li>
         ))}
       </ul>
@@ -306,16 +307,21 @@ function FilterSheet({ groups, onClose }: { groups: FilterGroup[]; onClose: () =
 
 type MyKind = (typeof MY_KINDS)[number]["id"];
 
-export function MyRequests() {
-  const [kind, setKind] = useState<MyKind>("");
+export function MyRequests({ embedded = false, kinds = MY_KINDS, initialKind = "" }: { embedded?: boolean; kinds?: readonly { id: MyKind; label: string }[]; initialKind?: MyKind } = {}) {
+  const [kind, setKind] = useState<MyKind>(initialKind);
   const [state, setState] = useState<string>("");
   const [sheet, setSheet] = useState(false);
   const paged = usePaged("list_my_requests", { p_kind: kind || null, p_state: state || null }, "p_before_created_at", (r) => r.created_at);
   return (
     <>
-      <PageTitle title="My requests" back="/action" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />
-      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
-        <PillTabs label="Request type" tabs={MY_KINDS} value={kind} onChange={setKind} />
+      {!embedded && <PageTitle title="My requests" back="/action" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />}
+      <div className={cx("mx-auto flex flex-col gap-4", embedded ? "" : "max-w-xl p-page md:max-w-3xl lg:max-w-5xl")}>
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <PillTabs label="Request type" tabs={kinds} value={kind} onChange={setKind} />
+          </div>
+          {embedded && <FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />}
+        </div>
         <List
           paged={paged}
           href={(r) => `/requests/${r.id}`}
@@ -442,73 +448,219 @@ export function MyRequestDetail({ id }: { id: string }) {
   );
 }
 
-/* ───────────────────────── Review queue ───────────────────────── */
 
-type Scope = "mine" | "all" | "unassigned";
-type ReviewKind = (typeof REVIEW_KINDS)[number]["id"];
+/* ───────────────────────── Request center (HR / Admin) ───────────────────────── */
 
-export function ReviewQueue({ initialScope }: { initialScope?: Scope }) {
+interface CenterSummary {
+  waiting: number;
+  approved: number;
+  rejected: number;
+  by_kind: Record<string, number>;
+  outdoor_waiting: number;
+  punch_fixes_waiting: number;
+}
+
+/** The request kinds, with outdoor punch-ins and punch fixes beside leave, WFH and late arrivals. */
+export const CENTER_KINDS = [
+  REVIEW_KINDS[0],
+  REVIEW_KINDS[1],
+  { id: "outdoor", label: "Outdoor punch-ins" },
+  { id: "punch_fix", label: "Punch fixes" },
+  ...REVIEW_KINDS.slice(2),
+] as const;
+type CenterKind = (typeof CENTER_KINDS)[number]["id"];
+
+/** Outdoor punch-ins and punch fixes change attendance, so they are decided here with the server's own checks. */
+function DirectDecision({ r, onDone }: { r: RequestRow; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const rpcName = r.kind === "outdoor" ? "review_outdoor_punch" : "review_punch_fix";
+  const s = stateOf(r.state);
+  const decide = async (approve: boolean) => {
+    if (!approve && note.trim().length < 3) {
+      setProblem("Say why it is not approved (at least 3 characters).");
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      await rpc(rpcName, { p_id: r.id, p_approve: approve, p_note: approve ? null : note.trim() });
+      setRejecting(false);
+      setNote("");
+      onDone();
+    } catch (e) {
+      setProblem(msg(e, "Could not save the decision."));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const art = KIND_ART[r.kind] ?? { tile: "bg-approvals-card", art: "assignment" };
+  return (
+    <div className="flex flex-col gap-2 rounded-card border border-border bg-surface p-card">
+      <div className="flex items-center gap-3">
+        <span className={cx("grid size-12 shrink-0 place-items-center rounded-[14px]", art.tile)}>
+          <Art name={art.art} size={26} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center justify-between gap-2">
+            <span className="truncate font-semibold">
+              {r.employee.name} · {r.employee.code}
+            </span>
+            <StatusChip label={s.label} tone={s.tone} />
+          </span>
+          <span className="mt-0.5 block truncate text-body-md text-text-secondary">
+            {requestTitle(r)} · {requestDates(r)}
+          </span>
+        </span>
+      </div>
+      {r.reason && <p className="text-body-md">“{r.reason}”</p>}
+      {problem && <Banner>{problem}</Banner>}
+      {r.state === "submitted" && (
+        <div className="flex gap-2">
+          <Button busy={busy && !rejecting} onClick={() => void decide(true)} aria-label={`Approve ${requestTitle(r).toLowerCase()} for ${r.employee.name}`}>
+            Approve
+          </Button>
+          <Button variant="outlined" onClick={() => setRejecting(true)} aria-label={`Reject ${requestTitle(r).toLowerCase()} for ${r.employee.name}`}>
+            Reject
+          </Button>
+        </div>
+      )}
+      {rejecting && (
+        <Sheet title="Why is it not approved?" onClose={() => setRejecting(false)}>
+          <TextArea label="Reason" value={note} onChange={setNote} maxLength={300} rows={3} error={problem} />
+          <Button variant="danger" busy={busy} onClick={() => void decide(false)}>
+            Not approve
+          </Button>
+        </Sheet>
+      )}
+    </div>
+  );
+}
+
+const CENTER_VIEWS = [
+  { id: "requests", label: "Requests" },
+  { id: "halfdays", label: "Half days" },
+] as const;
+
+export const CENTER_STATUS = [
+  { id: "", label: "Waiting" },
+  { id: "approved", label: "Approved" },
+  { id: "rejected", label: "Not approved" },
+  { id: "completed", label: "All decided" },
+] as const;
+
+function CountCard({ label, value, href, tone }: { label: string; value: number | undefined; href?: string; tone?: "warn" }) {
+  const inner = (
+    <>
+      <p className="text-body-sm text-text-secondary">{label}</p>
+      <p className={cx("text-headline-sm font-semibold", tone === "warn" && (value ?? 0) > 0 && "text-warning")}>{value ?? "—"}</p>
+    </>
+  );
+  return href ? (
+    <Link href={href} className="block rounded-row border border-border bg-surface p-3 hover:ring-1 hover:ring-primary">
+      {inner}
+    </Link>
+  ) : (
+    <div className="rounded-row border border-border bg-surface p-3">{inner}</div>
+  );
+}
+
+/**
+ * One inbox for HR and Admin: leave, work from home, late arrivals,
+ * corrections and the rest, with counts and filters. Outdoor punch-ins and
+ * punch fixes keep their own review screens (they change attendance), and
+ * link from here with their waiting counts. Deciding a request still happens
+ * on its detail page, where the server checks who may decide it.
+ */
+export function RequestCenter() {
   const { context } = useSession();
   const c = caps(context);
-  const [wanted, setScope] = useState<Scope>(initialScope ?? "mine");
-  // Admin sees everyone; HR also sees the no-approver pool (as the server allows).
-  const scopes = REVIEW_SCOPES.filter((s) => s.id === "mine" || (s.id === "unassigned" && c.isHrOrAdmin) || (s.id === "all" && c.isAdmin));
-  const scope: Scope = scopes.some((s) => s.id === wanted) ? wanted : "mine";
-  const [kind, setKind] = useState<ReviewKind>("");
-  const [state, setState] = useState<string>("");
-  const [sheet, setSheet] = useState(false);
+  const [status, setStatus] = useState<string>("");
+  const [kind, setKind] = useState<CenterKind>("");
+  const [view, setView] = useQueryState("view", null, "requests");
+  const [search, setSearch] = useState("");
+  const [q, setQ] = useState("");
+  const [department, setDepartment] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setQ(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+  const badRange = Boolean(from && to && to < from);
+  const dates = { p_from: from || null, p_to: badRange ? null : to || null };
+  const summary = useRpc<CenterSummary>(c.canReview ? "request_center_summary" : null, dates);
+  const structure = useRpc<OrgStructure>(c.canReview ? "list_org_structure" : null, {});
   const paged = usePaged(
-    context ? "list_review_queue" : null,
-    { p_scope: scope, p_kind: kind || null, p_state: state || null },
+    c.canReview ? "list_request_center" : null,
+    { p_kind: kind || null, p_state: status || null, p_search: q || null, p_department_id: department || null, ...dates },
     "p_before_submitted_at",
     (r) => r.submitted_at,
   );
   if (!c.canReview)
     return (
       <>
-        <PageTitle title="Review requests" back="/action?tab=hr" />
+        <PageTitle title="Request center" back="/action?tab=hr" />
         <EmptyState art="lock" title="Only HR or Admin can review requests" />
       </>
     );
-  const active = (state ? 1 : 0) + (scope !== "mine" ? 1 : 0);
+  const s = summary.data;
+  const filtered = Boolean(q || department || from || to);
   return (
     <>
-      <PageTitle title="Review requests" back="/action?tab=hr" action={<FilterButton active={active} onClick={() => setSheet(true)} />} />
+      <PageTitle title="Request center" back="/action?tab=hr" />
       <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
-        <PillTabs label="Request type" tabs={REVIEW_KINDS} value={kind} onChange={setKind} />
+        <PillTabs label="Section" tabs={CENTER_VIEWS} value={view === "halfdays" ? "halfdays" : "requests"} onChange={setView} />
+        {view === "halfdays" ? (
+          <HalfDays />
+        ) : (
+          <>
+        <section aria-label="Request totals" className="grid grid-cols-3 gap-3">
+          <CountCard label="Waiting for you" value={s?.waiting} tone="warn" />
+          <CountCard label="Approved" value={s?.approved} />
+          <CountCard label="Not approved" value={s?.rejected} />
+        </section>
+        <PillTabs label="Status" tabs={CENTER_STATUS} value={status as (typeof CENTER_STATUS)[number]["id"]} onChange={setStatus} />
+        <PillTabs label="Request type" tabs={CENTER_KINDS} value={kind} onChange={setKind} />
+        <section aria-label="Filters" className="grid gap-3 md:grid-cols-4">
+          <TextField label="Employee" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or code" />
+          <div>
+            <label htmlFor="rc-department" className="mb-1.5 block text-body-md font-medium text-text-secondary">
+              Department
+            </label>
+            <select id="rc-department" value={department} onChange={(e) => setDepartment(e.target.value)} className="min-h-12 w-full rounded-input border border-border bg-surface px-4">
+              <option value="">All departments</option>
+              {(structure.data?.departments ?? []).filter((d) => d.active).map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <TextField label="Submitted from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <TextField label="Submitted to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} error={badRange ? "The end date must be on or after the start date." : undefined} />
+        </section>
         <List
           paged={paged}
           showWho
           href={(r) => `/approvals/${r.id}`}
+          row={(r) => (r.kind === "outdoor" || r.kind === "punch_fix" ? <DirectDecision r={r} onDone={() => { void paged.reload(); void summary.mutate(); }} /> : null)}
           empty={
             <EmptyState
               art="fact_check"
-              title={state === "completed" ? "No completed requests" : "Nothing to review"}
-              body={
-                state === "completed"
-                  ? "Approved, not approved and cancelled decisions appear here."
-                  : scope === "unassigned"
-                    ? "Every pending request has an approver."
-                    : ""
-              }
+              title={filtered ? "No requests match these filters" : status ? "No requests here" : "Nothing waiting for you"}
+              body={status ? "Decisions appear here, with who decided and when, on each request." : ""}
             />
           }
         />
+          </>
+        )}
       </div>
-      {sheet && (
-        <FilterSheet
-          onClose={() => setSheet(false)}
-          groups={[
-            { title: "Status", options: REVIEW_STATES, value: state, onPick: setState },
-            ...(scopes.length > 1 ? [{ title: "Whose requests", options: scopes, value: scope, onPick: (v: string) => setScope(v as Scope) }] : []),
-          ]}
-        />
-      )}
     </>
   );
 }
-
-/* ───────────────────────── Approval detail ───────────────────────── */
 
 type Pending = { kind: "decide"; decision: Decision } | { kind: "withdrawal" | "cancellation"; accept: boolean } | { kind: "reassign" } | null;
 

@@ -26,6 +26,7 @@ import {
   needsReason,
   niceTime,
   outdoorErrors,
+  type OutdoorField,
   punchOutErrors,
   roughLocation,
 } from "@/lib/punch-day";
@@ -33,6 +34,7 @@ import { useSession } from "@/lib/session";
 import { addDays, minutesLabel } from "@/lib/tasks";
 import { useRpc } from "@/lib/use-rpc";
 import { useAction } from "../forms";
+import { HalfDayNotice } from "./half-day";
 import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -65,6 +67,7 @@ export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { 
     return (
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex flex-col gap-3">
+          <HalfDayNotice date={date} />
           {notice && <Banner tone="success">{notice}</Banner>}
           {a.error && <Banner>{a.error}</Banner>}
           {d ? (
@@ -99,6 +102,9 @@ export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { 
           {p.can_outdoor_in && outdoor && (
             <SectionCard>
               <OutdoorPunchForm
+                today={today}
+                nowClock={nowClock}
+                initialDate={date}
                 locate={locate}
                 onCancel={() => setOutdoor(false)}
                 onDone={() => {
@@ -222,6 +228,7 @@ function OutdoorCard({ o, tz }: { o: Outdoor; tz: string }) {
       </div>
       <p className="mt-1 text-body-md">
         In {niceTime(o.punch_in_at, tz)}
+        {o.requested ? " (the time you asked for)" : ""}
         {o.punch_out_at ? ` · Out ${niceTime(o.punch_out_at, tz)}` : ""}
       </p>
       <p className="text-body-md text-text-secondary">{o.reason}</p>
@@ -317,11 +324,13 @@ export function OutdoorPunchIn({ locate = roughLocation, now }: { locate?: typeo
   return <MyPunchDay outdoorOpen locate={locate} now={now} />;
 }
 
-function OutdoorPunchForm({ locate = roughLocation, onDone, onCancel }: { locate?: typeof roughLocation; onDone: () => void; onCancel: () => void }) {
+function OutdoorPunchForm({ today, nowClock, initialDate, locate = roughLocation, onDone, onCancel }: { today: string; nowClock: string; initialDate: string; locate?: typeof roughLocation; onDone: () => void; onCancel: () => void }) {
+  const [day, setDay] = useState(initialDate);
+  const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
-  const [errors, setErrors] = useState<Partial<Record<"reason" | "photo", string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<OutdoorField, string>>>({});
   const [step, setStep] = useState<string | null>(null);
   const a = useAction();
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
@@ -336,7 +345,7 @@ function OutdoorPunchForm({ locate = roughLocation, onDone, onCancel }: { locate
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        const errs = outdoorErrors({ reason, photo });
+        const errs = outdoorErrors({ reason, photo, date: day, time, today, nowClock });
         setErrors(errs);
         if (Object.keys(errs).length) return;
         void a.run(async () => {
@@ -351,6 +360,8 @@ function OutdoorPunchForm({ locate = roughLocation, onDone, onCancel }: { locate
               p_photo_file_version_id: ver,
               p_latitude: where?.latitude ?? null,
               p_longitude: where?.longitude ?? null,
+              p_date: day,
+              p_time: time || null,
             });
             onDone();
           } finally {
@@ -360,8 +371,12 @@ function OutdoorPunchForm({ locate = roughLocation, onDone, onCancel }: { locate
       }}
     >
       <h2 className="font-semibold">Outdoor punch-in</h2>
-      <p className="text-body-md text-text-secondary">For work away from the office today. HR or Admin will approve it; the day counts once it is approved.</p>
+      <p className="text-body-md text-text-secondary">For work away from the office. Forgot to punch? Pick the day (up to 7 days back) and the time you started. HR or Admin will approve it; the day counts once it is approved.</p>
       {a.error && <Banner>{a.error}</Banner>}
+      <div className="grid grid-cols-2 gap-3">
+        <TextField label="Day" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} error={errors.date} />
+        <TextField label={day === today ? "Started at (optional)" : "Started at"} type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} hint={day === today ? "Leave empty for right now" : undefined} />
+      </div>
       <TextArea label="Where are you, and what is the work?" value={reason} maxLength={500} rows={3} onChange={setReason} error={errors.reason} />
       <div className="flex flex-col gap-2">
         <label htmlFor="outdoor-photo" className="font-semibold">

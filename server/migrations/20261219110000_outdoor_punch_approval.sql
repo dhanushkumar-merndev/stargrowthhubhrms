@@ -17,6 +17,8 @@ create table hrms.outdoor_punch_requests (
   work_date date not null,
   reason text not null check (char_length(reason) between 1 and 500),
   punch_in_at timestamptz not null,
+  -- Set when the person asked for a time other than "now" (a day they forgot to punch).
+  requested_in_at timestamptz,
   punch_out_at timestamptz,
   photo_file_version_id uuid not null,
   latitude double precision check (latitude between -90 and 90),
@@ -57,6 +59,7 @@ language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'id', p_r.id, 'work_date', p_r.work_date, 'reason', p_r.reason,
     'punch_in_at', p_r.punch_in_at, 'punch_out_at', p_r.punch_out_at,
+    'requested', p_r.requested_in_at is not null,
     'photo_file_version_id', p_r.photo_file_version_id,
     'latitude', p_r.latitude, 'longitude', p_r.longitude,
     'status', case p_r.status when 'pending' then 'pending' when 'approved' then 'counted' else 'rejected' end,
@@ -219,14 +222,23 @@ begin
 end;
 $$;
 
+-- The person may ask for a day (today or one of the last 7) and the time they
+-- started. Left blank it is "now". HR sees that the time was asked for, and the
+-- day only counts once HR approves.
+drop function if exists public.outdoor_punch_in(text, uuid, double precision, double precision);
 create or replace function public.outdoor_punch_in(
   p_reason text, p_photo_file_version_id uuid,
-  p_latitude double precision default null, p_longitude double precision default null
+  p_latitude double precision default null, p_longitude double precision default null,
+  p_date text default null, p_time text default null
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_actor hrms.actor := hrms.current_actor();
   v_today date := hrms.org_today(v_actor.org_id);
+  v_date date := hrms.parse_day(p_date, v_today, 7);
+  v_tz text;
+  v_req timestamptz;
+  v_in timestamptz;
   v_reason text := hrms.clean_text(p_reason, 500);
   v_ver hrms.file_versions;
   v_rec hrms.file_records;
@@ -234,6 +246,14 @@ declare
   v_or hrms.outdoor_punch_requests;
   v_name text;
 begin
+  select timezone into v_tz from hrms.organizations where id = v_actor.org_id;
+  v_req := hrms.local_clock(v_date, p_time, v_tz, 'time');
+  if v_req is null and v_date <> v_today then
+    v_errors := v_errors || '{"time":"Say what time you started"}';
+  elsif v_req > now() + interval '1 minute' then
+    v_errors := v_errors || '{"time":"That time has not happened yet"}';
+  end if;
+  v_in := coalesce(v_req, now());
   if v_reason is null or char_length(v_reason) < 5 then
     v_errors := v_errors || '{"reason":"Say where you are and what the work is"}';
   end if;
@@ -259,36 +279,38 @@ begin
 
   perform hrms.device_lock_org(v_actor.org_id);
   if exists (select 1 from hrms.device_attendance_days d where d.org_id = v_actor.org_id
-             and d.employee_id = v_actor.employee_id and d.local_date = v_today and d.first_in_at is not null) then
-    perform hrms.raise_error('CONFLICT', 'You already punched in at the machine today.');
+             and d.employee_id = v_actor.employee_id and d.local_date = v_date and d.first_in_at is not null) then
+    perform hrms.raise_error('CONFLICT', 'You already punched in at the machine that day.');
   end if;
   if exists (select 1 from hrms.outside_work w where w.employee_id = v_actor.employee_id
-             and w.work_date = v_today and w.revoked_at is null) then
-    perform hrms.raise_error('CONFLICT', 'Outside work is already recorded for you today.');
+             and w.work_date = v_date and w.revoked_at is null) then
+    perform hrms.raise_error('CONFLICT', 'Outside work is already recorded for you on that day.');
   end if;
   if exists (select 1 from hrms.outdoor_punch_requests r where r.employee_id = v_actor.employee_id
-             and r.work_date = v_today and r.status in ('pending', 'approved')) then
-    perform hrms.raise_error('CONFLICT', 'Your outdoor punch-in for today is already sent.');
+             and r.work_date = v_date and r.status in ('pending', 'approved')) then
+    perform hrms.raise_error('CONFLICT', 'Your outdoor punch-in for that day is already sent.');
   end if;
   if (select count(*) from hrms.outdoor_punch_requests r where r.employee_id = v_actor.employee_id
-      and r.work_date = v_today) >= 3 then
-    perform hrms.raise_error('CONFLICT', 'Too many outdoor punch-ins today. Ask HR.');
+      and r.work_date = v_date) >= 3 then
+    perform hrms.raise_error('CONFLICT', 'Too many outdoor punch-ins that day. Ask HR.');
   end if;
 
-  insert into hrms.outdoor_punch_requests (org_id, employee_id, work_date, reason, punch_in_at,
+  insert into hrms.outdoor_punch_requests (org_id, employee_id, work_date, reason, punch_in_at, requested_in_at,
                                            photo_file_version_id, latitude, longitude)
-  values (v_actor.org_id, v_actor.employee_id, v_today, v_reason, now(),
+  values (v_actor.org_id, v_actor.employee_id, v_date, v_reason, v_in, v_req,
           p_photo_file_version_id, p_latitude, p_longitude)
   returning * into v_or;
   perform hrms.audit(v_actor.org_id, v_actor.employee_id, 'attendance.outdoor_in', 'outdoor_punch_request', v_or.id,
-    jsonb_build_object('date', v_today, 'reason', v_reason, 'photo', p_photo_file_version_id,
-                       'has_location', p_latitude is not null),
+    jsonb_build_object('date', v_date, 'reason', v_reason, 'photo', p_photo_file_version_id,
+                       'has_location', p_latitude is not null, 'requested_time', v_req),
     'business', v_actor.employee_id);
   select full_name into v_name from hrms.employees where id = v_actor.employee_id;
   perform hrms.notify(v_actor.org_id, w, 'attendance.outdoor_in',
-    left(v_name, 80) || ' punched in from outside: approve?',
+    left(v_name, 80) || ' punched in from outside'
+      || case when v_req is not null then ' for ' || to_char(v_date, 'DD Mon') || ' at ' || hrms.fmt_clock(v_req, v_tz) else '' end
+      || ': approve?',
     left(v_reason, 160), '/attendance/outdoor', jsonb_build_object('outdoor_punch_id', v_or.id))
-  from hrms.punch_watchers(v_actor.org_id, v_actor.employee_id, v_today) w;
+  from hrms.punch_watchers(v_actor.org_id, v_actor.employee_id, v_date) w;
   return hrms.ok(hrms.outdoor_request_json(v_or, v_actor));
 end;
 $$;

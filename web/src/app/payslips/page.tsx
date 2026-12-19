@@ -1,7 +1,6 @@
-import { Payslips } from "@/components/screens/payroll";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Payslips · HRMS" };
-
+// Payslips now live inside My salary; old links and notifications land there.
 export default function Page() {
-  return <Payslips />;
+  redirect("/salary");
 }
