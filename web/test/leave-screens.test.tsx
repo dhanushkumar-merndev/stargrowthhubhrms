@@ -321,7 +321,7 @@ describe("Holiday calendar", () => {
     wrap(<HolidayCalendar now={NOW} initialYear={2026} />);
     expect(await screen.findByText("No holidays published for this year")).toBeInTheDocument();
     expect(screen.getByText("0 holidays in 2026")).toBeInTheDocument();
-    expect(screen.getByText("Saturdays off: 2 per month.")).toBeInTheDocument();
+    expect(screen.getByText("Saturdays: 2nd Saturday off.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Manage holidays" })).toHaveAttribute("href", "/admin/leave-policies?tab=holidays");
     await userEvent.click(screen.getByRole("button", { name: "Next year" }));
     await waitFor(() => expect(calls.some((c) => c.path === "/rpc/list_holidays" && (c.body as { p_year: number }).p_year === 2027)).toBe(true));

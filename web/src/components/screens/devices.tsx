@@ -76,7 +76,7 @@ export function DevicesConsole({ initialTab = "today" }: { initialTab?: TabKey }
   if (!c.canManageDevices) {
     return (
       <>
-        <PageTitle title="Attendance machines" back="/action" />
+        <PageTitle title="Attendance machines" back="/action?tab=hr" />
         <div className="p-page">
           <EmptyState art="lock" title="Only HR and Admin can open this" />
         </div>
@@ -89,7 +89,7 @@ export function DevicesConsole({ initialTab = "today" }: { initialTab?: TabKey }
   };
   return (
     <>
-      <PageTitle title="Attendance machines" back="/action" />
+      <PageTitle title="Attendance machines" back="/action?tab=hr" />
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-page">
         <div role="tablist" aria-label="Sections" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {TABS.map((t) => (
@@ -678,7 +678,7 @@ export function Machines({ isAdmin }: { isAdmin: boolean }) {
   const cancel = async (id: number) => {
     try {
       await rpc("cancel_device_command", { p_command_id: id });
-      await commands.mutate();
+      void commands.mutate();
     } catch (e) {
       setError(msg(e, "Could not cancel."));
     }
@@ -947,7 +947,7 @@ export function StaffPins() {
     try {
       await fn();
       setNotice({ ok: true, text: ok });
-      await status.mutate();
+      void status.mutate();
     } catch (e) {
       setNotice({ ok: false, text: msg(e, "Could not do that.") });
     } finally {
@@ -1070,7 +1070,7 @@ export function EnrolForm({
           ? await rpc<{ command_id: number }>("enroll_device_fingerprint", { p_employee_id: person.id, p_serial: serial, p_finger: finger })
           : await rpc<{ command_id: number }>("enroll_device_face", { p_employee_id: person.id, p_serial: serial });
       setCommandId(r?.command_id ?? -1);
-      await cmds.mutate();
+      void cmds.mutate();
     } catch (e) {
       setError(msg(e, "Could not start enrolment."));
     } finally {
@@ -1084,7 +1084,7 @@ export function EnrolForm({
     } catch (e) {
       setError(msg(e, "Could not cancel."));
     }
-    await cmds.mutate();
+    void cmds.mutate();
   };
   return (
     <Sheet title={`Enrol · ${person.name}`} onClose={onClose}>
@@ -1277,7 +1277,7 @@ export function MachinePeople({ onAdded, now = new Date() }: { onAdded?: () => v
     const ok = out.filter((x) => !x.error).length;
     setNotice({ ok: ok === out.length, text: `${ok} of ${list.length} added.${ok < out.length ? " See the list below for the ones that failed." : ""}` });
     setBusy(null);
-    await people.mutate();
+    void people.mutate();
     onAdded?.();
   };
 

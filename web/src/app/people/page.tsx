@@ -2,6 +2,6 @@ import { Directory } from "@/components/screens/people";
 
 export const metadata = { title: "People · HRMS" };
 
-export default function Page() {
-  return <Directory />;
+export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; team?: string; page?: string }> }) {
+  return <Directory initial={await searchParams} />;
 }

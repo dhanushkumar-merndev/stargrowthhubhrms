@@ -16,13 +16,26 @@ export interface Outdoor {
   photo_file_version_id: string;
   latitude: number | null;
   longitude: number | null;
-  status: "counted" | "rejected";
+  /** pending = waiting for HR/Admin; counted = approved (a working day). */
+  status: "pending" | "counted" | "rejected";
+  created_at?: string;
+  approved_at?: string | null;
+  approved_by?: string | null;
   rejected_at: string | null;
   reject_reason: string | null;
   rejected_by: string | null;
   employee: PersonRef;
+  /** Waiting, and this person (HR/Admin) may approve or reject it. */
+  can_review?: boolean;
+  /** Approved, and this person may still take it back. */
   can_reject: boolean;
 }
+
+export const OUTDOOR_STATUS: Record<Outdoor["status"], { label: string; tone: Tone }> = {
+  pending: { label: "Waiting for approval", tone: "warning" },
+  counted: { label: "Approved", tone: "success" },
+  rejected: { label: "Not approved", tone: "error" },
+};
 
 export interface PunchFix {
   id: string;

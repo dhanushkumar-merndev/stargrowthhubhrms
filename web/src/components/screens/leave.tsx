@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { satLabel } from "@/lib/admin";
 import { ApiError, newOperationId, rpc } from "@/lib/api";
 import { dayLabel, todayIn } from "@/lib/attendance";
 import {
@@ -57,7 +58,7 @@ export function LeaveBalances() {
 
   return (
     <>
-      <PageTitle title="Leave" back="/explore" />
+      <PageTitle title="Leave" back="/action" />
       <div className="mx-auto flex max-w-xl flex-col gap-3 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-5xl">
         {shown != null && (
           <div className="flex items-center">
@@ -305,7 +306,7 @@ export function LeaveApply({ editId, now = new Date() }: { editId?: string; now?
   }
   return (
     <>
-      <PageTitle title={title} back={editId ? `/requests/${editId}` : "/explore"} />
+      <PageTitle title={title} back={editId ? `/requests/${editId}` : "/action"} />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         {done ? (
           <SectionCard className="bg-success-soft">
@@ -504,7 +505,7 @@ export function HolidayCalendar({ initialYear, now = new Date() }: { initialYear
 
   return (
     <>
-      <PageTitle title="Holiday calendar" back="/explore" />
+      <PageTitle title="Holiday calendar" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         <div className="flex items-center justify-between">
           <Button variant="text" onClick={() => setYear(year - 1)} aria-label="Previous year">
@@ -528,7 +529,7 @@ export function HolidayCalendar({ initialYear, now = new Date() }: { initialYear
                 {data.data.published_count} holiday{data.data.published_count === 1 ? "" : "s"} in {year}
               </p>
               <p className="text-body-md text-text-secondary">No attendance or leave is needed on published holidays.</p>
-              {data.data.saturday_off_weeks > 0 && <p className="mt-1 text-body-md text-text-secondary">Saturdays off: {data.data.saturday_off_weeks} per month.</p>}
+              <p className="mt-1 text-body-md text-text-secondary">Saturdays: {satLabel(data.data.saturday_off_weeks ?? 0)}.</p>
               {data.data.can_manage && (
                 <Link href="/admin/leave-policies?tab=holidays" className="mt-2 inline-flex min-h-12 items-center font-semibold text-primary">
                   Manage holidays

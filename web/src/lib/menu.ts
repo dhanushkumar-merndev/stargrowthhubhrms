@@ -1,5 +1,8 @@
-// Menus for the Action and Explore tabs (action_screen.dart, explore_screen.dart).
-// Pure data so role visibility is unit-tested.
+// The one menu of the app (the Actions tab). It used to be split between an
+// "Action" list and an "Explore" grid that linked to the same screens; now
+// every screen lives here once, grouped by who it is for (User / HR / Admin)
+// and then by plain-language sections. Pure data so role visibility is
+// unit-tested.
 
 import type { Caps } from "./roles";
 
@@ -10,6 +13,13 @@ export interface ActionItem {
   art: string;
   /** Tailwind bg class of the icon tile. */
   tile: string;
+  /** Heading the row is listed under. */
+  section: string;
+}
+
+export interface MenuSection {
+  title: string;
+  items: ActionItem[];
 }
 
 const lav = "bg-attendance-card";
@@ -21,146 +31,102 @@ const docs = "bg-documents-card";
 
 export type Scope = "user" | "hr" | "admin";
 
-export function actionScopes(c: Caps): { scope: Scope; label: string; art: string; items: ActionItem[] }[] {
-  const user: ActionItem[] = [
-    { label: "My attendance", subtitle: "Your days, hours and late marks", href: "/attendance", art: "tile_my_attendance", tile: lav },
-    { label: "My punch", subtitle: "Punch out from the app, or ask to fix a time", href: "/attendance/today", art: "tile_fix_punch", tile: lav },
-    { label: "Outdoor punch-in", subtitle: "Working outside today? Punch in with a photo", href: "/attendance/outdoor/new", art: "location", tile: lav },
-    { label: "Work from home", subtitle: "Ask HR to work from home on some days", href: "/requests/new/wfh", art: "home", tile: lav },
-    { label: "Excuse a late arrival", subtitle: "Late for a reason? Ask HR not to count it", href: "/requests/new/late", art: "schedule", tile: lav },
-    { label: "Request comp-off", subtitle: "Worked on a holiday or day off? Get the day back", href: "/requests/new/comp-off", art: "event_available", tile: lav },
-    { label: "Apply for leave", subtitle: "Casual, paid or unpaid leave", href: "/leave/apply", art: "tile_apply_leave", tile: cyan },
-    { label: "Leave balance & history", subtitle: "What you have used and have left", href: "/leave", art: "tile_leave_balance", tile: cyan },
-    { label: "Holiday calendar", subtitle: "Office holidays this year", href: "/holidays", art: "holiday_calendar", tile: cyan },
-    { label: "My salary", subtitle: "Monthly salary, bank and total received", href: "/salary", art: "tile_my_salary", tile: peach },
-    { label: "Payslips", subtitle: "Download your monthly payslips", href: "/payslips", art: "tile_payslips", tile: peach },
-    { label: "My requests", subtitle: "Track everything you sent", href: "/requests", art: "tile_my_requests", tile: teal },
-    { label: "My tasks", subtitle: "Work given to you, and your own to-dos", href: "/tasks", art: "task_alt", tile: teal },
-    { label: "Daily work report", subtitle: "Write what you did today, with details", href: "/work", art: "edit_note", tile: teal },
-  ];
-  const hr: ActionItem[] = [];
-  if (c.canDraftPolicy) hr.push({ label: "Leave & holidays", subtitle: "Leave types, balances and holidays", href: "/admin/leave-policies", art: "beach", tile: cyan });
-  if (c.canReview) hr.push({ label: "Review requests", subtitle: "Leave, fixes, WFH and late excuses", href: "/approvals", art: "tile_review_requests", tile: teal });
-  if (c.canTeamReports) hr.push({ label: "Team hours", subtitle: "Who is in and hours worked", href: "/reports/hours", art: "tile_team_hours", tile: lav });
-  if (c.canManageDevices) hr.push({ label: "Attendance machines", subtitle: "eSSL devices, live punches and PINs", href: "/devices", art: "fingerprint", tile: lav });
-  if (c.canManagePayroll) hr.push({ label: "Payroll uploads", subtitle: "Publish payslips and paid amounts", href: "/payroll/uploads", art: "tile_payslips", tile: peach });
-  if (c.canViewEmployees) hr.push({ label: "Employees", subtitle: "Directory and employee records", href: "/employees", art: "groups", tile: pink });
-  if (c.isHrOrAdmin) {
-    hr.push({ label: "Punch fix requests", subtitle: "Approve or reject asked time fixes", href: "/attendance/fixes", art: "fact_check", tile: lav });
-    hr.push({ label: "Outdoor punch-ins", subtitle: "Who punched in from outside, with photos", href: "/attendance/outdoor", art: "location", tile: lav });
-    hr.push({ label: "Team work reports", subtitle: "What everyone did, day by day", href: "/work?tab=team", art: "fact_check", tile: teal });
-    hr.push({ label: "Give a task", subtitle: "Assign work with a due date", href: "/tasks/new", art: "assignment", tile: teal });
-    hr.push({ label: "Outside work", subtitle: "Send people out: client, site, event", href: "/admin/outside-work", art: "alt_route", tile: lav });
-    hr.push({ label: "Working from home", subtitle: "Approved work from home days", href: "/admin/outside-work?kind=wfh", art: "home", tile: lav });
-  }
-  if (c.canManageAccess) hr.push({ label: "Roles", subtitle: "Who is Employee, HR or Admin", href: "/admin/roles", art: "admin_panel_settings", tile: lav });
-  if (c.canMasterData) {
-    hr.push({ label: "Departments", subtitle: "Create and manage departments", href: "/admin/teams?section=departments", art: "location_city", tile: pink });
-    hr.push({ label: "Teams", subtitle: "Teams, members and managers", href: "/admin/teams", art: "groups", tile: pink });
-  }
-  if (c.canDraftPolicy) hr.push({ label: "Company policies", subtitle: "Publish and manage company policies", href: "/policies", art: "policy", tile: docs });
-  const admin: ActionItem[] = [];
-  if (c.isAdmin) {
-    admin.push({ label: "Organization", subtitle: "Name, time zone and support contact", href: "/admin/organization", art: "location_city", tile: lav });
-    admin.push({ label: "Offices", subtitle: "Locations, radius and office network", href: "/admin/offices", art: "location", tile: lav });
-    admin.push({ label: "Leave types", subtitle: "Add or activate paid, medical and unpaid leave", href: "/admin/leave-policies?tab=types", art: "beach", tile: cyan });
-    admin.push({ label: "Weekly off (Saturdays)", subtitle: "Which Saturdays are off", href: "/admin/leave-policies?tab=holidays", art: "weekend", tile: cyan });
-    admin.push({ label: "Background jobs", subtitle: "Health of scheduled maintenance", href: "/admin/jobs", art: "build_circle", tile: lav });
-  }
-  const scopes: { scope: Scope; label: string; art: string; items: ActionItem[] }[] = [{ scope: "user", label: "User", art: "person", items: user }];
-  if (hr.length) scopes.push({ scope: "hr", label: "HR", art: "groups", items: hr });
-  if (admin.length) scopes.push({ scope: "admin", label: "Admin", art: "admin_panel_settings", items: admin });
-  return scopes;
-}
-
-export interface Module {
-  id: string;
-  title: string;
-  subtitle: string;
-  card: string;
-  action: string;
+export interface MenuScope {
+  scope: Scope;
+  label: string;
   art: string;
-  actions: { label: string; href: string }[];
+  items: ActionItem[];
+  sections: MenuSection[];
 }
 
-export function exploreModules(c: Caps): Module[] {
-  const m: Module[] = [
-    {
-      id: "attendance", title: "Attendance", subtitle: "Manage your attendance.", card: "bg-attendance-card", action: "bg-attendance-action", art: "attendance",
-      actions: [
-        { label: "Check in / out", href: "/punch" },
-        { label: "Attendance", href: "/attendance" },
-        { label: "Fix a punch", href: "/corrections/new" },
-      ],
-    },
-    {
-      id: "leave", title: "Leave", subtitle: "Check and apply for leaves.", card: "bg-leave-card", action: "bg-leave-action", art: "leave",
-      actions: [
-        { label: "Apply Leave", href: "/leave/apply" },
-        { label: "Leave Balance", href: "/leave" },
-        { label: "Holiday Calendar", href: "/holidays" },
-        { label: "My Requests", href: "/requests" },
-      ],
-    },
-    {
-      id: "salary", title: "Salary", subtitle: "Your published payslips.", card: "bg-salary-card", action: "bg-salary-action", art: "salary",
-      actions: [
-        { label: "My salary", href: "/salary" },
-        { label: "Payslips", href: "/payslips" },
-        ...(c.canManagePayroll ? [{ label: "Payroll uploads", href: "/payroll/uploads" }] : []),
-      ],
-    },
-    {
-      id: "people", title: "People", subtitle: "A data hub for personal info and workmates", card: "bg-people-card", action: "bg-people-action", art: "people",
-      actions: [
-        { label: "My Profile", href: "/profile" },
-        { label: "My Workmates", href: "/people" },
-        ...(c.canViewEmployees ? [{ label: "Employees", href: "/employees" }] : []),
-        ...(c.canProvision || c.canManagePayroll ? [{ label: "Import from Excel", href: "/employees/import" }] : []),
-        { label: "Settings", href: "/settings" },
-      ],
-    },
-  ];
-  if (c.canReview) {
-    m.push({ id: "todo", title: "To Do", subtitle: "Review pending items.", card: "bg-approvals-card", action: "bg-approvals-action", art: "todo", actions: [{ label: "Review", href: "/approvals" }] });
+export const SCOPES: readonly Scope[] = ["user", "hr", "admin"];
+
+export function isScope(v: unknown): v is Scope {
+  return typeof v === "string" && (SCOPES as readonly string[]).includes(v);
+}
+
+/** Rows in the order given, grouped under their section headings. */
+export function sectionsOf(items: ActionItem[]): MenuSection[] {
+  const out: MenuSection[] = [];
+  for (const it of items) {
+    const last = out.find((s) => s.title === it.section);
+    if (last) last.items.push(it);
+    else out.push({ title: it.section, items: [it] });
   }
-  m.push({
-    id: "documents", title: "Documents", subtitle: "Company policies and your documents.", card: "bg-documents-card", action: "bg-documents-action", art: "documents",
-    actions: [
-      { label: "Documents", href: "/documents" },
-      { label: "Company policies", href: "/policies" },
-    ],
-  });
-  if (c.hasWorkspace) {
-    m.push({
-      id: "workspace", title: "Workspace", subtitle: "Team status, approvals and hours.", card: "bg-workspace-card", action: "bg-workspace-action", art: "workspace",
-      actions: [
-        { label: "Workspace", href: "/workspace" },
-        { label: "Who's in", href: "/devices/live" },
-        ...(c.canTeamReports ? [{ label: "Hours report", href: "/reports/hours" }] : []),
-        ...(c.canAudit ? [{ label: "Audit history", href: "/admin/audit" }] : []),
-        ...(c.canAnnounce ? [{ label: "Announcement", href: "/announcements/new" }] : []),
-      ],
-    });
+  return out;
+}
+
+export function actionScopes(c: Caps): MenuScope[] {
+  const user: ActionItem[] = [];
+  const u = (section: string, label: string, subtitle: string, href: string, art: string, tile: string) => user.push({ section, label, subtitle, href, art, tile });
+  u("Attendance", "Punch in / out", "In the office or outside, see today and fix a time", "/attendance/today", "tile_fix_punch", lav);
+  u("Attendance", "My attendance", "Your days, hours and late marks", "/attendance", "tile_my_attendance", lav);
+  u("Attendance", "Work from home", "Ask HR to work from home on some days", "/requests/new/wfh", "home", lav);
+  u("Attendance", "Excuse a late arrival", "Late for a reason? Ask HR not to count it", "/requests/new/late", "schedule", lav);
+  u("Attendance", "Request comp-off", "Worked on a holiday or day off? Get the day back", "/requests/new/comp-off", "event_available", lav);
+  u("Leave & holidays", "Apply for leave", "Casual, paid or unpaid leave", "/leave/apply", "tile_apply_leave", cyan);
+  u("Leave & holidays", "Leave balance & history", "What you have used and have left", "/leave", "tile_leave_balance", cyan);
+  u("Leave & holidays", "Holiday calendar", "Office holidays and Saturdays off this year", "/holidays", "holiday_calendar", cyan);
+  u("Salary", "My salary", "Monthly salary, bank and total received", "/salary", "tile_my_salary", peach);
+  u("Salary", "Payslips", "Download your monthly payslips", "/payslips", "tile_payslips", peach);
+  u("Requests & work", "My requests", "Track everything you sent", "/requests", "tile_my_requests", teal);
+  u("Requests & work", "My tasks", "Work given to you, and your own to-dos", "/tasks", "task_alt", teal);
+  u("Requests & work", "Daily work report", "Write what you did today, with details", "/work", "edit_note", teal);
+  u("Me & company", "My profile", "Your personal, job and bank details", "/profile", "person", pink);
+  u("Me & company", "My workmates", "Find a colleague and their contact", "/people", "groups", pink);
+  u("Me & company", "Documents", "Your letters and files from HR", "/documents", "description", docs);
+  u("Me & company", "Company policies", "Rules everyone works by", "/policies", "policy", docs);
+  u("Me & company", "Settings", "Password, two-step sign-in and alerts", "/settings", "settings", docs);
+
+  const hr: ActionItem[] = [];
+  const h = (section: string, label: string, subtitle: string, href: string, art: string, tile: string) => hr.push({ section, label, subtitle, href, art, tile });
+  if (c.canReview) h("Approvals", "Review requests", "Leave, fixes, WFH and late excuses", "/approvals", "tile_review_requests", teal);
+  if (c.isHrOrAdmin) {
+    h("Approvals", "Outdoor punch-ins", "Approve or reject punch-ins from outside", "/attendance/outdoor", "location", lav);
+    h("Approvals", "Punch fix requests", "Approve or reject asked time fixes", "/attendance/fixes", "fact_check", lav);
   }
-  if (c.isAdmin || c.canMasterData || c.canDraftPolicy) {
-    const a: { label: string; href: string }[] = [];
-    if (c.isAdmin) a.push({ label: "Organization", href: "/admin/organization" });
-    if (c.canMasterData) a.push({ label: "Teams", href: "/admin/teams" });
-    if (c.isAdmin) a.push({ label: "Offices", href: "/admin/offices" });
-    if (c.canManageDevices) a.push({ label: "Attendance machines", href: "/devices" });
-    if (c.isHrOrAdmin) a.push({ label: "Outside work & WFH", href: "/admin/outside-work" });
-    if (c.canMasterData || c.canDraftPolicy) a.push({ label: "Shifts", href: "/admin/shifts" });
-    if (c.canDraftPolicy) a.push({ label: "Leave & holidays", href: "/admin/leave-policies" });
-    if (c.isAdmin) a.push({ label: "Leave types", href: "/admin/leave-policies?tab=types" });
-    if (c.isAdmin) a.push({ label: "Weekly off (Saturdays)", href: "/admin/leave-policies?tab=holidays" });
-    if (c.canDraftPolicy) a.push({ label: "Company policies", href: "/policies" });
-    if (c.canManageAccess) a.push({ label: "Roles", href: "/admin/roles" });
-    if (c.isAdmin) a.push({ label: "Annual archive", href: "/admin/archive" });
-    if (c.isAdmin) a.push({ label: "Google Sheet", href: "/admin/google-sheet" });
-    m.push({ id: "admin", title: "Admin", subtitle: "Organisation setup and controls.", card: "bg-attendance-card", action: "bg-primary", art: "admin", actions: a });
+  if (c.hasWorkspace) h("Team today", "Workspace", "Team status, approvals and hours", "/workspace", "grid_view", lav);
+  if (c.hasWorkspace) h("Team today", "Who's in", "Live punches from the machines", "/devices/live", "person_search", lav);
+  if (c.canTeamReports) h("Team today", "Team hours", "Who is in and hours worked", "/reports/hours", "tile_team_hours", lav);
+  if (c.isHrOrAdmin) {
+    h("Team today", "Team work reports", "What everyone did, day by day", "/work?tab=team", "fact_check", teal);
+    h("Team today", "Give a task", "Assign work with a due date", "/tasks/new", "assignment", teal);
+    h("Team today", "Outside work", "Send people out: client, site, event", "/admin/outside-work", "alt_route", lav);
+    h("Team today", "Working from home", "Approved work from home days", "/admin/outside-work?kind=wfh", "home", lav);
   }
-  return m;
+  if (c.canAnnounce) h("Team today", "Announcement", "Tell everyone something", "/announcements/new", "campaign", teal);
+  if (c.canViewEmployees) h("People", "Employees", "Directory and employee records", "/employees", "groups", pink);
+  if (c.canProvision || c.canManagePayroll) h("People", "Import from Excel", "Add or update many employees at once", "/employees/import", "upload_file", pink);
+  if (c.canManageAccess) h("People", "Roles", "Who is Employee, HR or Admin", "/admin/roles", "admin_panel_settings", pink);
+  if (c.canMasterData) {
+    h("People", "Departments", "Create and manage departments", "/admin/teams?section=departments", "location_city", pink);
+    h("People", "Teams", "Teams, members and managers", "/admin/teams", "groups", pink);
+  }
+  if (c.canDraftPolicy) h("Leave, holidays & shifts", "Holidays & Saturdays off", "Add holidays and choose which Saturdays are off", "/admin/leave-policies?tab=holidays", "holiday_calendar", cyan);
+  if (c.canDraftPolicy) h("Leave, holidays & shifts", "Leave rules & balances", "Leave policies and employee balances", "/admin/leave-policies", "beach", cyan);
+  if (c.canMasterData || c.canDraftPolicy) h("Leave, holidays & shifts", "Shifts", "Working hours and weekly offs", "/admin/shifts", "schedule", lav);
+  if (c.canDraftPolicy) h("Leave, holidays & shifts", "Company policies", "Publish and manage company policies", "/policies", "policy", docs);
+  if (c.canManagePayroll) h("Payroll & machines", "Payroll uploads", "Publish payslips and paid amounts", "/payroll/uploads", "tile_payslips", peach);
+  if (c.canManageDevices) h("Payroll & machines", "Attendance machines", "eSSL devices, live punches and PINs", "/devices", "fingerprint", lav);
+  if (c.canAudit && !c.isAdmin) h("Payroll & machines", "Audit history", "Who changed what, and when", "/admin/audit", "history", lav);
+
+  const admin: ActionItem[] = [];
+  const a = (section: string, label: string, subtitle: string, href: string, art: string, tile: string) => admin.push({ section, label, subtitle, href, art, tile });
+  if (c.isAdmin) {
+    a("Company setup", "Organization", "Name, time zone and support contact", "/admin/organization", "location_city", lav);
+    a("Company setup", "Offices", "Locations, radius and office network", "/admin/offices", "location", lav);
+    a("Company setup", "Leave types", "Add or activate paid, medical and unpaid leave", "/admin/leave-policies?tab=types", "beach", cyan);
+    a("Records & health", "Audit history", "Who changed what, and when", "/admin/audit", "history", lav);
+    a("Records & health", "Annual archive", "Close a year and keep its records", "/admin/archive", "inventory_2", lav);
+    a("Records & health", "Google Sheet", "Send attendance to a Google Sheet", "/admin/google-sheet", "table_chart", lav);
+    a("Records & health", "Background jobs", "Health of scheduled maintenance", "/admin/jobs", "build_circle", lav);
+  }
+
+  const scope = (s: Scope, label: string, art: string, items: ActionItem[]): MenuScope => ({ scope: s, label, art, items, sections: sectionsOf(items) });
+  const scopes: MenuScope[] = [scope("user", "User", "person", user)];
+  if (hr.length) scopes.push(scope("hr", "HR", "groups", hr));
+  if (admin.length) scopes.push(scope("admin", "Admin", "admin_panel_settings", admin));
+  return scopes;
 }
 
 /** Art names that live in /public/illustrations (big, multi-colour). */

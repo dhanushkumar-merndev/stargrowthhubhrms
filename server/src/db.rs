@@ -38,18 +38,34 @@ pub enum Caller<'a> {
 pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Error> {
     let opts: PgConnectOptions = url.parse()?;
     // Supabase's pooler and the free tier work best with few, recycled
-    // connections. Statement cache is disabled for transaction-mode poolers.
+    // connections. Every request already pays several round trips to the
+    // database (BEGIN, claims, the call, COMMIT), so we avoid adding more:
+    //  * prepared statements are cached on session connections (DEPLOY.md:
+    //    session pooler, port 5432); without the cache every query is parsed
+    //    twice (prepare + execute). Transaction-mode poolers (port 6543) cannot
+    //    keep them, so the cache stays off there.
+    //  * no ping before each checkout (two checkouts per request = two extra
+    //    round trips). A dead connection fails one query and is dropped; the
+    //    shorter idle timeout keeps that rare.
+    let cache = if statement_cache_ok(&opts) { 100 } else { 0 };
     let opts = opts
-        .statement_cache_capacity(0)
+        .statement_cache_capacity(cache)
         .application_name("web-hrms");
     PgPoolOptions::new()
         .max_connections(max_connections)
-        .min_connections(0)
+        .min_connections(1)
         .acquire_timeout(Duration::from_secs(10))
-        .idle_timeout(Some(Duration::from_secs(300)))
+        .idle_timeout(Some(Duration::from_secs(120)))
         .max_lifetime(Some(Duration::from_secs(1800)))
+        .test_before_acquire(false)
         .connect_with(opts)
         .await
+}
+
+/// False for PgBouncer transaction pooling (Supabase port 6543), where a
+/// prepared statement may land on another server connection.
+fn statement_cache_ok(opts: &PgConnectOptions) -> bool {
+    opts.get_port() != 6543
 }
 
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {

@@ -7,7 +7,6 @@ import LoginPage from "@/app/login/page";
 import { Gate } from "@/components/gate";
 import { NavBar } from "@/components/nav-bar";
 import { Action } from "@/components/screens/action";
-import { Explore } from "@/components/screens/explore";
 import { Home, dayPhase, firstName, orgClock } from "@/components/screens/home";
 import { LoginForm } from "@/components/screens/login-form";
 import { PasswordForm } from "@/components/screens/password-form";
@@ -33,6 +32,8 @@ function wrap(ui: React.ReactNode, phase: Phase = "loading") {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
   nav.path = "/home";
   nav.replace.mockReset();
   nav.back.mockReset();
@@ -177,7 +178,7 @@ describe("Page title Back", () => {
     try {
       window.history.pushState({ route: "leave" }, "", "/leave");
       window.history.replaceState({ route: "leave" }, "", "/leave?year=2026");
-      render(<PageTitle title="Leave" back="/explore" />);
+      render(<PageTitle title="Leave" back="/action" />);
       await userEvent.click(screen.getByRole("button", { name: "Back" }));
       expect(nav.back).toHaveBeenCalledOnce();
       expect(nav.replace).not.toHaveBeenCalled();
@@ -331,25 +332,44 @@ describe("PasswordForm", () => {
 });
 
 describe("tabs", () => {
-  it("nav bar marks the current tab", () => {
-    nav.path = "/explore";
+  it("nav bar has Home and Actions only, and marks the current tab", () => {
+    nav.path = "/action";
     render(<NavBar />);
-    expect(screen.getByRole("link", { name: "Explore" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Actions"]);
+    expect(screen.getByRole("link", { name: "Actions" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
   });
 
-  it("Explore cards expand one at a time and show their actions", async () => {
+  it("Actions groups rows under plain section headings", async () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
-    wrap(<Explore />);
-    await waitFor(() => expect(screen.getAllByRole("button", { expanded: false }).length).toBeGreaterThan(0));
-    const leave = screen.getByRole("button", { name: /Leave/ });
-    await userEvent.click(leave);
-    expect(leave).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("link", { name: "Apply Leave" })).toHaveAttribute("href", "/leave/apply");
-    await userEvent.click(screen.getByRole("button", { name: /Salary/ }));
-    expect(leave).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("link", { name: "Apply Leave" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Admin/ })).toBeNull();
+    wrap(<Action />);
+    const leave = await screen.findByRole("region", { name: "Leave & holidays" });
+    expect(within(leave).getByRole("link", { name: /Apply for leave/ })).toHaveAttribute("href", "/leave/apply");
+    expect(screen.getByRole("region", { name: "Me & company" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).toBeNull();
+  });
+
+  it("Actions keeps the chosen group in the address bar, so Back returns to HR", async () => {
+    const original = window.location.href;
+    window.history.replaceState(null, "", "/action");
+    try {
+      mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")) });
+      wrap(<Action />);
+      await userEvent.click((await screen.findAllByRole("tab"))[1]);
+      expect(window.location.search).toBe("?tab=hr");
+      expect(screen.getByRole("tab", { name: "HR" })).toHaveAttribute("aria-selected", "true");
+      await userEvent.click(screen.getByRole("tab", { name: "User" }));
+      expect(window.location.search).toBe("");
+    } finally {
+      window.sessionStorage.clear();
+      window.history.replaceState(null, "", original);
+    }
+  });
+
+  it("Actions opens on the group in ?tab=", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("admin")) });
+    wrap(<Action tab="admin" />);
+    expect(await screen.findByRole("link", { name: /Organization/ })).toHaveAttribute("href", "/admin/organization");
   });
 
   it("Action shows HR and Admin groups only to those roles", async () => {

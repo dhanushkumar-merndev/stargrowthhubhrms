@@ -58,7 +58,7 @@ export function ArchiveScreen() {
   const o = q.data;
   return (
     <>
-      <PageTitle title="Annual archive" back="/explore" />
+      <PageTitle title="Annual archive" back="/action?tab=admin" />
       <div className="mx-auto flex max-w-2xl flex-col gap-4 p-page">
         <p className="text-body-md text-text-secondary">After a year closes, save a verified ZIP of its records and files. Once saved, the cloud copies can be removed to free storage.</p>
         {a.error && <Banner>{a.error}</Banner>}
@@ -399,7 +399,7 @@ export function ArchiveJob({ id }: { id: string }) {
           onConfirm={async (label, acceptVisible) => {
             const job = await withReauth("archive.cleanup", m.id, () => rpc<CleanupJob>("begin_cleanup", { p_job_id: m.id, p_manifest_hash: m.manifest_hash, p_confirm_label: label, p_accept_visible_loss: acceptVisible }));
             setConfirmDelete(false);
-            await q.mutate();
+            void q.mutate();
             await runBatches(job.id);
           }}
         />

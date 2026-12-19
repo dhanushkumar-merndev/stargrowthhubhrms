@@ -1,7 +1,6 @@
-import { Explore } from "@/components/screens/explore";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Explore · HRMS" };
-
+// Explore was merged into Actions; old links and bookmarks land there.
 export default function ExplorePage() {
-  return <Explore />;
+  redirect("/action");
 }

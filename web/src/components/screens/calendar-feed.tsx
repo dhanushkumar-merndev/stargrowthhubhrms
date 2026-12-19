@@ -40,7 +40,7 @@ export function CalendarFeed({ origin }: { origin?: string }) {
       setUrl(feedUrl(base, f.token));
       setCopied(false);
       setConfirm(false);
-      await q.mutate();
+      void q.mutate();
     }, "Could not create the link.");
 
   return (
@@ -120,7 +120,7 @@ export function CalendarFeed({ origin }: { origin?: string }) {
                           a.run(async () => {
                             await rpc("revoke_calendar_feed", {});
                             setUrl(null);
-                            await q.mutate();
+                            void q.mutate();
                           }, "Could not turn the link off.")
                         }
                       >

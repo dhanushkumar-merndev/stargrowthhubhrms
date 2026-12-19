@@ -1,19 +1,20 @@
 "use client";
 
 // The punch flow around the attendance machines:
-//   /attendance/today         the person's day (opened from the punch push)
-//   /attendance/outdoor/new   outdoor punch-in with a reason and a photo
-//   /attendance/outdoor       outdoor punch-ins (HR, Admin, team leaders)
+//   /attendance/today         "Punch in / out": the person's day, punch-out
+//                             from the app, outdoor punch-in (one place)
+//   /attendance/outdoor/new   the same screen with the outdoor form open
+//   /attendance/outdoor       outdoor punch-ins: HR/Admin approve or reject
 //   /attendance/fixes         punch fix requests (HR/Admin review; own for others)
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { rpc } from "@/lib/api";
 import { todayIn } from "@/lib/attendance";
 import { fetchFile, shrinkPhoto, uploadFile } from "@/lib/files";
 import {
   FIX_STATUS,
+  OUTDOOR_STATUS,
   OUT_SOURCE,
   type FixForm,
   type Outdoor,
@@ -46,12 +47,13 @@ function useZone(now?: Date) {
 
 /* ─────────────────────────────── My day ─────────────────────────────── */
 
-export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: Date }) {
+export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { initialDate?: string; now?: Date; outdoorOpen?: boolean; locate?: typeof roughLocation }) {
   const { tz, today, nowClock } = useZone(now);
   const [date, setDate] = useState(initialDate && initialDate <= today ? initialDate : today);
   const q = useRpc<PunchDay>("get_my_punch_day", { p_date: date });
   const [sheet, setSheet] = useState<"out" | "fix" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [outdoor, setOutdoor] = useState(outdoorOpen);
   const a = useAction();
   const days = [0, 1, 2].map((n) => addDays(today, -n));
 
@@ -94,6 +96,20 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
 
           {p.outdoor && <OutdoorCard o={p.outdoor} tz={tz} />}
 
+          {p.can_outdoor_in && outdoor && (
+            <SectionCard>
+              <OutdoorPunchForm
+                locate={locate}
+                onCancel={() => setOutdoor(false)}
+                onDone={() => {
+                  setOutdoor(false);
+                  setNotice("Outdoor punch-in sent. It counts once HR or Admin approves it; you will be told.");
+                  void q.mutate();
+                }}
+              />
+            </SectionCard>
+          )}
+
           {p.fix && (
             <SectionCard>
               <div className="flex items-start justify-between gap-2">
@@ -113,7 +129,7 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
                     a.run(async () => {
                       await rpc("withdraw_punch_fix", { p_id: p.fix!.id });
                       setNotice("Request withdrawn.");
-                      await q.mutate();
+                      void q.mutate();
                     }, "Could not withdraw.")
                   }
                 >
@@ -128,10 +144,10 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
           {p.can_app_out && (
             <Button onClick={() => setSheet("out")}>{p.is_today ? "Punch out" : "Set my punch-out"}</Button>
           )}
-          {p.can_outdoor_in && (
-            <Link href="/attendance/outdoor/new" className="inline-flex min-h-12 items-center justify-center rounded-button border border-primary px-4 font-semibold text-primary">
-              Punch in for outdoor work
-            </Link>
+          {p.can_outdoor_in && !outdoor && (
+            <Button variant="outlined" onClick={() => (setNotice(null), setOutdoor(true))}>
+              Working outside? Punch in here
+            </Button>
           )}
           {p.can_request_fix && (
             <Button variant="outlined" onClick={() => setSheet("fix")}>
@@ -157,7 +173,7 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
             onDone={async (t) => {
               setSheet(null);
               setNotice(`Punched out at ${t}.`);
-              await q.mutate();
+              void q.mutate();
             }}
           />
         )}
@@ -169,7 +185,7 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
             onDone={async () => {
               setSheet(null);
               setNotice("Sent to HR. You will be told when it is handled.");
-              await q.mutate();
+              void q.mutate();
             }}
           />
         )}
@@ -179,7 +195,7 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
 
   return (
     <>
-      <PageTitle title="My punch" back="/home" />
+      <PageTitle title="Punch in / out" back="/home" />
       <div className="mx-auto flex max-w-4xl flex-col gap-3 p-page">
         <PillTabs
           label="Day"
@@ -187,6 +203,7 @@ export function MyPunchDay({ initialDate, now }: { initialDate?: string; now?: D
           value={days.includes(date) ? date : today}
           onChange={(d) => {
             setNotice(null);
+            setOutdoor(false);
             setDate(d);
           }}
         />
@@ -201,16 +218,18 @@ function OutdoorCard({ o, tz }: { o: Outdoor; tz: string }) {
     <SectionCard>
       <div className="flex items-start justify-between gap-2">
         <h2 className="font-semibold">Outdoor work</h2>
-        <StatusChip label={o.status === "counted" ? "Counts" : "Rejected"} tone={o.status === "counted" ? "success" : "error"} />
+        <StatusChip label={OUTDOOR_STATUS[o.status].label} tone={OUTDOOR_STATUS[o.status].tone} />
       </div>
       <p className="mt-1 text-body-md">
         In {niceTime(o.punch_in_at, tz)}
         {o.punch_out_at ? ` · Out ${niceTime(o.punch_out_at, tz)}` : ""}
       </p>
       <p className="text-body-md text-text-secondary">{o.reason}</p>
+      {o.status === "pending" && <p className="mt-1 text-body-md">Waiting for HR or Admin to approve. The day counts once it is approved.</p>}
+      {o.status === "counted" && <p className="mt-1 text-body-md text-success">Approved{o.approved_by ? ` by ${o.approved_by}` : ""}. It counts as a working day.</p>}
       {o.status === "rejected" && (
         <p className="mt-1 text-body-md text-error">
-          Rejected{o.rejected_by ? ` by ${o.rejected_by}` : ""}: {o.reject_reason}
+          Not approved{o.rejected_by ? ` by ${o.rejected_by}` : ""}: {o.reject_reason}
         </p>
       )}
     </SectionCard>
@@ -293,8 +312,12 @@ function FixSheet({ day, tz, onClose, onDone }: { day: PunchDay; tz: string; onC
 
 /* ───────────────────────────── Outdoor punch-in ───────────────────────────── */
 
-export function OutdoorPunchIn({ locate = roughLocation }: { locate?: typeof roughLocation }) {
-  const router = useRouter();
+/** /attendance/outdoor/new: the punch screen with the outdoor form already open. */
+export function OutdoorPunchIn({ locate = roughLocation, now }: { locate?: typeof roughLocation; now?: Date }) {
+  return <MyPunchDay outdoorOpen locate={locate} now={now} />;
+}
+
+function OutdoorPunchForm({ locate = roughLocation, onDone, onCancel }: { locate?: typeof roughLocation; onDone: () => void; onCancel: () => void }) {
   const [reason, setReason] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -307,66 +330,70 @@ export function OutdoorPunchIn({ locate = roughLocation }: { locate?: typeof rou
     setPreview(f && typeof URL.createObjectURL === "function" ? URL.createObjectURL(f) : null);
   };
   return (
-    <>
-      <PageTitle title="Outdoor punch-in" back="/attendance/today" />
-      <form
-        noValidate
-        className="mx-auto flex max-w-xl flex-col gap-3 p-page"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const errs = outdoorErrors({ reason, photo });
-          setErrors(errs);
-          if (Object.keys(errs).length) return;
-          void a.run(async () => {
-            try {
-              setStep("Getting your location…");
-              const [where, small] = await Promise.all([locate(), shrinkPhoto(photo!)]);
-              setStep("Uploading the photo…");
-              const ver = await uploadFile(small, { cls: "correction_attachment" });
-              setStep("Punching in…");
-              await rpc("outdoor_punch_in", {
-                p_reason: reason.trim(),
-                p_photo_file_version_id: ver,
-                p_latitude: where?.latitude ?? null,
-                p_longitude: where?.longitude ?? null,
-              });
-              router.push("/attendance/today");
-            } finally {
-              setStep(null);
-            }
-          }, "Could not punch in.");
-        }}
-      >
-        <p className="text-body-md text-text-secondary">For work away from the office today. It counts straight away; HR or your team leader can reject it if it is not right.</p>
-        {a.error && <Banner>{a.error}</Banner>}
-        <TextArea label="Where are you, and what is the work?" value={reason} maxLength={500} rows={3} onChange={setReason} error={errors.reason} />
-        <div className="flex flex-col gap-2">
-          <label htmlFor="outdoor-photo" className="font-semibold">
-            Photo as proof
-          </label>
-          <input
-            id="outdoor-photo"
-            type="file"
-            accept="image/jpeg,image/png,image/*"
-            capture="environment"
-            className="text-body-md file:mr-3 file:min-h-10 file:rounded-button file:border-0 file:bg-primary file:px-4 file:font-semibold file:text-white"
-            onChange={(e) => pick(e.target.files?.[0] ?? null)}
-            aria-describedby={errors.photo ? "outdoor-photo-error" : undefined}
-          />
-          {errors.photo && (
-            <p id="outdoor-photo-error" className="text-body-sm text-error">
-              {errors.photo}
-            </p>
-          )}
-          {/* eslint-disable-next-line @next/next/no-img-element -- local preview of a blob URL */}
-          {preview && <img src={preview} alt="Your photo" className="max-h-72 w-full rounded-card object-contain" />}
-        </div>
-        <p className="text-body-sm text-text-secondary">Your location is added when your browser allows it.</p>
+    <form
+      noValidate
+      aria-label="Outdoor punch-in"
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const errs = outdoorErrors({ reason, photo });
+        setErrors(errs);
+        if (Object.keys(errs).length) return;
+        void a.run(async () => {
+          try {
+            setStep("Getting your location…");
+            const [where, small] = await Promise.all([locate(), shrinkPhoto(photo!)]);
+            setStep("Uploading the photo…");
+            const ver = await uploadFile(small, { cls: "correction_attachment" });
+            setStep("Sending…");
+            await rpc("outdoor_punch_in", {
+              p_reason: reason.trim(),
+              p_photo_file_version_id: ver,
+              p_latitude: where?.latitude ?? null,
+              p_longitude: where?.longitude ?? null,
+            });
+            onDone();
+          } finally {
+            setStep(null);
+          }
+        }, "Could not punch in.");
+      }}
+    >
+      <h2 className="font-semibold">Outdoor punch-in</h2>
+      <p className="text-body-md text-text-secondary">For work away from the office today. HR or Admin will approve it; the day counts once it is approved.</p>
+      {a.error && <Banner>{a.error}</Banner>}
+      <TextArea label="Where are you, and what is the work?" value={reason} maxLength={500} rows={3} onChange={setReason} error={errors.reason} />
+      <div className="flex flex-col gap-2">
+        <label htmlFor="outdoor-photo" className="font-semibold">
+          Photo as proof
+        </label>
+        <input
+          id="outdoor-photo"
+          type="file"
+          accept="image/jpeg,image/png,image/*"
+          capture="environment"
+          className="text-body-md file:mr-3 file:min-h-10 file:rounded-button file:border-0 file:bg-primary file:px-4 file:font-semibold file:text-white"
+          onChange={(e) => pick(e.target.files?.[0] ?? null)}
+          aria-describedby={errors.photo ? "outdoor-photo-error" : undefined}
+        />
+        {errors.photo && (
+          <p id="outdoor-photo-error" className="text-body-sm text-error">
+            {errors.photo}
+          </p>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- local preview of a blob URL */}
+        {preview && <img src={preview} alt="Your photo" className="max-h-72 w-full rounded-card object-contain" />}
+      </div>
+      <p className="text-body-sm text-text-secondary">Your location is added when your browser allows it.</p>
+      <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={a.busy}>
-          {step ?? "Punch in"}
+          {step ?? "Send for approval"}
         </Button>
-      </form>
-    </>
+        <Button variant="text" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -374,18 +401,28 @@ export function OutdoorPunchIn({ locate = roughLocation }: { locate?: typeof rou
 
 export function OutdoorReview({ now }: { now?: Date }) {
   const { tz, today } = useZone(now);
-  const [range, setRange] = useState<"7" | "30">("7");
-  const q = useRpc<{ rows: Outdoor[] }>("list_outdoor_punches", { p_from: addDays(today, range === "7" ? -6 : -29), p_to: today });
+  const [range, setRange] = useState<"pending" | "7" | "30">("pending");
+  const q = useRpc<{ rows: Outdoor[]; pending?: number }>("list_outdoor_punches", { p_from: addDays(today, range === "30" ? -29 : -6), p_to: today });
   const [reject, setReject] = useState<Outdoor | null>(null);
   const [photo, setPhoto] = useState<Outdoor | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const a = useAction();
+  const rows = (q.data?.rows ?? []).filter((o) => (range === "pending" ? o.status === "pending" : true));
+  const waiting = q.data?.pending ?? (q.data?.rows ?? []).filter((o) => o.status === "pending").length;
+  const approve = (o: Outdoor) =>
+    a.run(async () => {
+      await rpc("review_outdoor_punch", { p_id: o.id, p_approve: true, p_note: null });
+      setNotice(`Approved ${o.employee.name}'s outdoor punch-in. They have been told.`);
+      void q.mutate();
+    }, "Could not approve.");
   return (
     <>
-      <PageTitle title="Outdoor punch-ins" back="/action" />
+      <PageTitle title="Outdoor punch-ins" back="/action?tab=hr" />
       <div className="mx-auto flex max-w-5xl flex-col gap-3 p-page">
         <PillTabs
           label="Period"
           tabs={[
+            { id: "pending", label: waiting ? `Waiting (${waiting})` : "Waiting" },
             { id: "7", label: "Last 7 days" },
             { id: "30", label: "Last 30 days" },
           ]}
@@ -393,27 +430,29 @@ export function OutdoorReview({ now }: { now?: Date }) {
           onChange={setRange}
         />
         {notice && <Banner tone="success">{notice}</Banner>}
+        {a.error && <Banner>{a.error}</Banner>}
         {q.error ? (
           <ErrorState message={msg(q.error, "Could not load outdoor punch-ins.")} onRetry={() => void q.mutate()} />
         ) : !q.data ? (
           <LoadingState />
-        ) : q.data.rows.length === 0 ? (
-          <EmptyState art="location" title="No outdoor punch-ins" />
+        ) : rows.length === 0 ? (
+          <EmptyState art="location" title={range === "pending" ? "Nothing waiting for approval" : "No outdoor punch-ins"} />
         ) : (
           <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="Outdoor punch-ins">
-            {q.data.rows.map((o) => (
+            {rows.map((o) => (
               <li key={o.id}>
                 <SectionCard className="h-full">
                   <div className="flex items-start justify-between gap-2">
                     <p className="min-w-0 flex-1 font-semibold">{o.employee.name}</p>
-                    <StatusChip label={o.status === "counted" ? "Counts" : "Rejected"} tone={o.status === "counted" ? "success" : "error"} />
+                    <StatusChip label={OUTDOOR_STATUS[o.status].label} tone={OUTDOOR_STATUS[o.status].tone} />
                   </div>
                   <p className="text-body-sm text-text-secondary">
                     {dayNice(o.work_date)} · in {niceTime(o.punch_in_at, tz)}
                     {o.punch_out_at ? ` · out ${niceTime(o.punch_out_at, tz)}` : ""}
                   </p>
                   <p className="mt-1 text-body-md">{o.reason}</p>
-                  {o.status === "rejected" && <p className="text-body-sm text-error">Rejected: {o.reject_reason}</p>}
+                  {o.status === "counted" && o.approved_by && <p className="text-body-sm text-text-secondary">Approved by {o.approved_by}</p>}
+                  {o.status === "rejected" && <p className="text-body-sm text-error">Not approved: {o.reject_reason}</p>}
                   <div className="mt-2 flex flex-wrap gap-2">
                     <Button variant="text" onClick={() => setPhoto(o)}>
                       View photo
@@ -423,7 +462,12 @@ export function OutdoorReview({ now }: { now?: Date }) {
                         Map
                       </a>
                     )}
-                    {o.can_reject && (
+                    {o.can_review && (
+                      <Button busy={a.busy} onClick={() => void approve(o)}>
+                        Approve
+                      </Button>
+                    )}
+                    {(o.can_review || o.can_reject) && (
                       <Button variant="text" onClick={() => setReject(o)}>
                         Reject
                       </Button>
@@ -443,7 +487,7 @@ export function OutdoorReview({ now }: { now?: Date }) {
           onDone={async () => {
             setReject(null);
             setNotice("Rejected. They have been told.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}
@@ -495,13 +539,13 @@ function RejectSheet({ o, onClose, onDone }: { o: Outdoor; onClose: () => void; 
           if (reason.trim().length < 3) return setErr("Say why it is rejected.");
           setErr(undefined);
           void a.run(async () => {
-            await rpc("reject_outdoor_punch", { p_id: o.id, p_reason: reason.trim() });
+            await rpc("review_outdoor_punch", { p_id: o.id, p_approve: false, p_note: reason.trim() });
             await onDone();
           }, "Could not reject.");
         }}
       >
         {a.error && <Banner>{a.error}</Banner>}
-        <p className="text-body-md text-text-secondary">The day will no longer count as outdoor work.</p>
+        <p className="text-body-md text-text-secondary">{o.status === "pending" ? "The day will not count as outdoor work." : "The day will no longer count as outdoor work."} They will be told why.</p>
         <TextArea label="Reason" value={reason} maxLength={500} rows={2} onChange={setReason} error={err} />
         <Button type="submit" variant="danger" busy={a.busy}>
           Reject
@@ -524,11 +568,11 @@ export function PunchFixes({ now }: { now?: Date }) {
     a.run(async () => {
       await rpc("review_punch_fix", { p_id: r.id, p_approve: true, p_note: null });
       setNotice(`Fixed ${r.employee.name}'s punch for ${dayNice(r.date)}.`);
-      await q.mutate();
+      void q.mutate();
     }, "Could not approve.");
   return (
     <>
-      <PageTitle title="Punch fix requests" back="/action" />
+      <PageTitle title="Punch fix requests" back="/action?tab=hr" />
       <div className="mx-auto flex max-w-5xl flex-col gap-3 p-page">
         <PillTabs
           label="Status"
@@ -598,7 +642,7 @@ export function PunchFixes({ now }: { now?: Date }) {
           onDone={async () => {
             setRejecting(null);
             setNotice("Rejected. They have been told.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}

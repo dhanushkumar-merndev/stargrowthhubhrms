@@ -7,6 +7,7 @@ import { useState } from "react";
 import { dayLabel, dayStatus, duration, monthRange, todayIn, type DayRow, type Totals } from "@/lib/attendance";
 import { rpc } from "@/lib/api";
 import { useSession } from "@/lib/session";
+import { usePageState, useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
 import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, SectionCard, StatusChip, TextField } from "../ui";
 import { Glyph } from "../glyphs";
@@ -51,13 +52,16 @@ export function reportCsv(rows: ReportRow[]): string {
   return [head.map(csvCell).join(","), ...lines].join("\r\n") + "\r\n";
 }
 
-export function HoursReport({ now = new Date() }: { now?: Date }) {
+export function HoursReport({ now = new Date(), initial = {} }: { now?: Date; initial?: { from?: string; to?: string; page?: string } }) {
   const { context, caps } = useSession();
   const today = todayIn(context?.org.timezone ?? "Asia/Kolkata", now);
   const month = monthRange(today);
-  const [from, setFrom] = useState(month.from);
-  const [to, setTo] = useState(today);
-  const [page, setPage] = useState(0);
+  // Dates and page live in the address bar so Back/Forward keep them.
+  const [from, setFrom] = useQueryState("from", initial.from, month.from);
+  const [to, setTo] = useQueryState("to", initial.to, today);
+  const [pageIndex, setPageIndex] = usePageState(initial.page);
+  const page = pageIndex;
+  const setPage = (p: number | ((p: number) => number)) => setPageIndex(typeof p === "function" ? p(pageIndex) : p);
   const [open, setOpen] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -72,7 +76,7 @@ export function HoursReport({ now = new Date() }: { now?: Date }) {
   if (!caps.isHrOrAdmin) {
     return (
       <>
-        <PageTitle title="Hours report" back="/explore" />
+        <PageTitle title="Hours report" back="/action?tab=hr" />
         <EmptyState art="lock" title="Not available" body="Only HR and Admin can see the hours report." />
       </>
     );
@@ -104,7 +108,7 @@ export function HoursReport({ now = new Date() }: { now?: Date }) {
   const pages = q.data ? Math.max(1, Math.ceil(q.data.total / PAGE)) : 1;
   return (
     <>
-      <PageTitle title="Hours report" back="/explore" />
+      <PageTitle title="Hours report" back="/action?tab=hr" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         <div className="grid grid-cols-2 gap-3">
           <TextField label="From" type="date" value={from} max={to} onChange={(e) => (setFrom(e.target.value), setPage(0))} />

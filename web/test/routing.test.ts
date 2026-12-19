@@ -28,11 +28,11 @@ describe("redirectFor (router.dart redirect)", () => {
 });
 
 describe("activeTab", () => {
-  it("maps paths to the three tabs", () => {
+  it("maps paths to the two tabs (Explore was merged into Actions)", () => {
     expect(activeTab("/home")).toBe(0);
     expect(activeTab("/action")).toBe(1);
-    expect(activeTab("/explore")).toBe(2);
-    expect(activeTab("/explore/x")).toBe(2);
+    expect(activeTab("/action/x")).toBe(1);
+    expect(activeTab("/explore")).toBe(0);
     expect(activeTab("/actionable")).toBe(0);
     expect(activeTab("/settings")).toBe(0);
   });

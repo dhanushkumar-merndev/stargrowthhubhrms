@@ -42,7 +42,7 @@ export interface Shortcut {
 }
 
 const EVERYONE: Shortcut[] = [
-  { href: "/attendance/today", label: "My punch", art: "tile_fix_punch" },
+  { href: "/attendance/today", label: "Punch in / out", art: "tile_fix_punch" },
   { href: "/leave/apply", label: "Apply leave", art: "tile_apply_leave" },
   { href: "/tasks", label: "Tasks", art: "task_alt" },
   { href: "/work", label: "Daily report", art: "edit_note" },
@@ -58,7 +58,7 @@ const HR: Shortcut[] = [
   { href: "/employees", label: "Employees", art: "groups" },
   { href: "/devices", label: "Machines", art: "fingerprint" },
   { href: "/work?tab=team", label: "Team reports", art: "insights" },
-  { href: "/attendance/outdoor", label: "Outdoor", art: "location" },
+  { href: "/attendance/outdoor", label: "Outdoor approvals", art: "location" },
 ];
 
 /** Stable for each role; visiting a page never changes its position or visibility. */

@@ -877,7 +877,7 @@ function OrgToday({ o }: { o: NonNullable<Dashboard["org"]> }) {
       <ul className="mt-1 divide-y divide-border">
         <Waiting href="/approvals" label="Requests to review" n={w.requests} />
         <Waiting href="/attendance/fixes" label="Punch fix requests" n={w.punch_fixes} />
-        <Waiting href="/attendance/outdoor" label="Outdoor punch-ins today" n={w.outdoor_today} />
+        <Waiting href="/attendance/outdoor" label="Outdoor punch-ins to approve" n={w.outdoor_today} />
         <Waiting href="/devices?tab=unmatched" label="Machine people not in the app" n={w.machine_people} />
         <Waiting href="/work?tab=team" label="Work reports written today" n={o.reports} of={o.total} />
       </ul>

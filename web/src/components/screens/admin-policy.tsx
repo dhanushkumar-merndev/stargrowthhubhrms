@@ -43,7 +43,7 @@ import { EmployeePicker } from "./payroll";
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const days = (units: number | null | undefined) => (units == null ? "—" : `${units / 2} day${units === 2 ? "" : "s"}`);
 
-function Page({ title, back = "/explore", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
+function Page({ title, back = "/action?tab=hr", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <>
       <PageTitle title={title} back={back} action={action} />
@@ -143,7 +143,7 @@ function PolicyPanel({ year: thisYear }: { year: number }) {
                           pub.run(async () => {
                             await rpc("publish_leave_policy", { p_policy_id: p.id });
                             setNotice(`${t.name} for ${year} published. Balances are credited now.`);
-                            await q.mutate();
+                            void q.mutate();
                           }, "Could not publish.")
                         }
                       >
@@ -166,7 +166,7 @@ function PolicyPanel({ year: thisYear }: { year: number }) {
           onSaved={async () => {
             setEdit(null);
             setNotice("Draft saved. Publish it to credit balances.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}
@@ -348,7 +348,7 @@ function HolidayPanel({ year: thisYear, today }: { year: number; today: string }
           onSaved={async () => {
             setEdit(null);
             setNotice("Saved as a draft. Publish to add it to schedules.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}
@@ -359,7 +359,7 @@ function HolidayPanel({ year: thisYear, today }: { year: number; today: string }
           onSaved={async () => {
             setWeekly(false);
             setNotice("Saturday schedule updated.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}
@@ -461,7 +461,7 @@ function TypesPanel() {
           onSaved={async () => {
             setEdit(null);
             setNotice("Leave type saved.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}
@@ -567,7 +567,7 @@ export function OutsideWork({ initialKind = "", now = new Date() }: { initialKin
   };
   const reload = async () => {
     setPages([]);
-    await q.mutate();
+    void q.mutate();
   };
   return (
     <Page

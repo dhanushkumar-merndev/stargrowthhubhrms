@@ -13,6 +13,7 @@ import { type DirectoryRow, type Paged, type PrivateKey, type Profile, type OrgS
 import { caps, roleLabel } from "@/lib/roles";
 import { stateOf } from "@/lib/requests";
 import { useSession } from "@/lib/session";
+import { usePageState, useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
 import { Avatar, FilePicker } from "../files";
 import { Glyph } from "../glyphs";
@@ -32,8 +33,8 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
   const [photo, setPhoto] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  if (q.error) return <><PageTitle title="My profile" back="/explore" /><ErrorState message={msg(q.error, "Could not load your profile.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="My profile" back="/explore" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title="My profile" back="/action" /><ErrorState message={msg(q.error, "Could not load your profile.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title="My profile" back="/action" /><LoadingState /></>;
   const p = q.data;
   const pending = p.profile_request && ["submitted", "under_review", "returned", "draft"].includes(p.profile_request.state) ? p.profile_request : null;
 
@@ -48,7 +49,7 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
 
   return (
     <>
-      <PageTitle title="My profile" back="/explore" action={settingsLink} />
+      <PageTitle title="My profile" back="/action" action={settingsLink} />
       <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
         {notice && <Banner tone="success">{notice}</Banner>}
         <SectionCard>
@@ -129,7 +130,7 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
                 onSaved={async () => {
                   setEditing(false);
                   setNotice("Change request sent to HR.");
-                  await q.mutate();
+                  void q.mutate();
                 }}
               />
             ) : hasPrivate ? (
@@ -154,7 +155,7 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
           onSaved={async () => {
             setPhoto(false);
             setNotice("Photo updated.");
-            await q.mutate();
+            void q.mutate();
           }}
         />
       )}
@@ -328,24 +329,30 @@ function PhotoSheet({ employeeId, onClose, onSaved }: { employeeId: string; onCl
 
 const PAGE = 25;
 
-export function Directory() {
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  const [team, setTeam] = useState("");
-  const [offset, setOffset] = useState(0);
+export function Directory({ initial = {} }: { initial?: { q?: string; team?: string; page?: string } }) {
+  // Search, team and page live in the address bar so Back/Forward keep them.
+  const [q, setQ] = useQueryState("q", initial.q, "");
+  const [search, setSearch] = useState(q);
+  const [team, setTeam] = useQueryState("team", initial.team, "");
+  const [page, setPage] = usePageState(initial.page);
+  const offset = page * PAGE;
+  const setOffset = (o: number) => setPage(Math.floor(o / PAGE));
   useEffect(() => {
     const t = setTimeout(() => {
-      setQ(search.trim());
+      const next = search.trim();
+      if (next === q) return;
+      setQ(next);
       setOffset(0);
     }, 300);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only typing starts a new search
   }, [search]);
   const structure = useRpc<OrgStructure>("list_org_structure", {});
   const list = useRpc<Paged<DirectoryRow>>("list_directory", { p_search: q || null, p_team_id: team || null, p_limit: PAGE, p_offset: offset });
   const total = list.data?.total ?? 0;
   return (
     <>
-      <PageTitle title="People" back="/explore" />
+      <PageTitle title="People" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-3 p-page">
         <TextField label="Search" type="search" placeholder="Name, ID or designation" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div>

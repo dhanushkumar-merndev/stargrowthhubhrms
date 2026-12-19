@@ -38,6 +38,7 @@ import {
 import { caps, roleLabel } from "@/lib/roles";
 import { employeeSignInUrl } from "@/lib/routing";
 import { useSession } from "@/lib/session";
+import { usePageState, useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
 import { Avatar, FileViewer } from "../files";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
@@ -62,19 +63,27 @@ const EMPTY_EMPLOYEES: Record<StatusTab, string> = {
   inactive: "No inactive employees",
 };
 
-export function EmployeesList() {
+export function EmployeesList({ initial = {} }: { initial?: { q?: string; status?: string; page?: string } }) {
   const { context } = useSession();
   const c = caps(context);
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<StatusTab>("active");
-  const [offset, setOffset] = useState(0);
+  // Search, tab and page live in the address bar, so Back from an employee
+  // (or Forward again) returns to the same filtered page.
+  const [q, setQ] = useQueryState("q", initial.q, "");
+  const [search, setSearch] = useState(q);
+  const [statusRaw, setStatus] = useQueryState("status", initial.status, "active");
+  const status = (statusRaw in EMPTY_EMPLOYEES ? statusRaw : "active") as StatusTab;
+  const [page, setPage] = usePageState(initial.page);
+  const offset = page * PAGE;
+  const setOffset = (o: number) => setPage(Math.floor(o / PAGE));
   useEffect(() => {
     const t = setTimeout(() => {
-      setQ(search.trim());
+      const next = search.trim();
+      if (next === q) return;
+      setQ(next);
       setOffset(0);
     }, 300);
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only typing starts a new search
   }, [search]);
   const list = useRpc<Paged<EmployeeRow>>(context ? "list_employees" : null, { p_search: q || null, p_status: status, p_team_id: null, p_department_id: null, p_limit: PAGE, p_offset: offset });
   const total = list.data?.total ?? 0;
@@ -777,7 +786,7 @@ export function TwoStepAdmin({ id }: { id: string }) {
                       await withReauth("mfa.reset", id, () => rpc("reset_two_step", { p_employee_id: id }));
                       setDone(true);
                       setConfirm(false);
-                      await q.mutate();
+                      void q.mutate();
                     }, "Could not turn it off.")
                   }
                 >

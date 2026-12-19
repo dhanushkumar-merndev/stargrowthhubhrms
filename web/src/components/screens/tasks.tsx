@@ -209,7 +209,7 @@ export function TaskDetail({ id, now }: { id: string; now?: Date }) {
     a.run(async () => {
       await rpc("update_task", { p_task_id: t.id, p_patch: p, p_expected_version: t.version });
       setNotice(done);
-      await q.mutate();
+      void q.mutate();
     }, "Could not update the task.");
   const due = dueLabel(t, today);
   return (
@@ -285,7 +285,7 @@ export function TaskDetail({ id, now }: { id: string; now?: Date }) {
           )}
         </aside>
       </div>
-      {edit && <TaskEdit task={t} today={today} onClose={() => setEdit(false)} onSaved={async () => { setEdit(false); setNotice("Task updated."); await q.mutate(); }} />}
+      {edit && <TaskEdit task={t} today={today} onClose={() => setEdit(false)} onSaved={async () => { setEdit(false); setNotice("Task updated."); void q.mutate(); }} />}
       {confirmCancel && (
         <Sheet title="Cancel this task?" onClose={() => setConfirmCancel(false)}>
           <p className="text-body-md">{t.assigned_to.name} will be told they no longer need to do it.</p>
@@ -469,7 +469,7 @@ function MyWork({ today, taskId }: { today: string; taskId: string }) {
                 setEditing(null);
                 setNotice("Saved.");
                 if (d !== day) setDay(d);
-                await logs.mutate();
+                void logs.mutate();
               }}
             />
           </SectionCard>
@@ -488,7 +488,7 @@ function MyWork({ today, taskId }: { today: string; taskId: string }) {
                   setConfirm(null);
                   await rpc("delete_work_log", { p_id: w.id });
                   setNotice("Removed.");
-                  await logs.mutate();
+                  void logs.mutate();
                 }, "Could not remove.")
               }
             >

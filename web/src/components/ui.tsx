@@ -142,7 +142,7 @@ export interface ModuleAction {
   href: string;
 }
 
-/** Explore accordion card (cards.dart ModuleCard). */
+/** Accordion card (cards.dart ModuleCard). */
 export function ModuleCard({
   title,
   subtitle,

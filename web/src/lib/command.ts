@@ -1,7 +1,7 @@
 // Command search (Ctrl/⌘-K) for HR/Admin: every screen the person can open,
-// from the same role-filtered menus as the Action and Explore tabs.
+// from the same role-filtered menu as the Actions tab.
 
-import { actionScopes, exploreModules } from "./menu";
+import { actionScopes } from "./menu";
 import type { Caps } from "./roles";
 
 export interface Command {
@@ -12,8 +12,7 @@ export interface Command {
 
 export function commandItems(c: Caps): Command[] {
   const out: Command[] = [{ label: "Home", href: "/home", group: "Go to" }, { label: "Notifications", href: "/notifications", group: "Go to" }];
-  for (const s of actionScopes(c)) for (const i of s.items) out.push({ label: i.label, href: i.href, group: s.label });
-  for (const m of exploreModules(c)) for (const a of m.actions) out.push({ label: a.label, href: a.href, group: m.title });
+  for (const s of actionScopes(c)) for (const i of s.items) out.push({ label: i.label, href: i.href, group: `${s.label}: ${i.section}` });
   const seen = new Set<string>();
   return out.filter((x) => (seen.has(x.href) ? false : (seen.add(x.href), true)));
 }

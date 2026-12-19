@@ -25,8 +25,7 @@ export function redirectFor(phase: Phase, path: string): string | null {
 
 export const TABS = [
   { href: "/home", label: "Home", icon: "home" },
-  { href: "/action", label: "Action", icon: "bolt" },
-  { href: "/explore", label: "Explore", icon: "grid" },
+  { href: "/action", label: "Actions", icon: "bolt" },
 ] as const;
 
 export function activeTab(path: string): number {

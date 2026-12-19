@@ -43,9 +43,14 @@ select test.eq((select res -> 'data' ->> 'state' from l1), 'approved', 'SAT-002 
 select test.as_admin_db();
 create temporary table b1 as select pg_temp.avail() as v;
 
--- Only Admin may change the rule; weeks must be 1..5.
+-- HR and Admin may change the rule (employees may not); weeks must be 1..5.
+select test.login('EMP01');
+select test.throws('select public.set_saturday_off_weeks(array[2,4])', 'ACCESS_DENIED', 'SAT-003 an employee cannot change it');
 select test.login('HR01');
-select test.throws('select public.set_saturday_off_weeks(array[2,4])', 'ACCESS_DENIED', 'SAT-003 HR cannot change it');
+select test.eq((public.set_saturday_off_weeks(array[]::integer[]) -> 'data' ->> 'saturday_off_weeks')::integer, 0,
+  'SAT-003 HR may set the rule');
+select test.eq((public.list_holidays(null) -> 'data' ->> 'can_set_weekly_off')::boolean, true,
+  'SAT-003 HR sees the Saturdays off control');
 select test.login('ADMIN01');
 select test.throws('select public.set_saturday_off_weeks(array[6])', 'VALIDATION_FAILED', 'SAT-003 week must be 1..5');
 

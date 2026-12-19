@@ -313,7 +313,7 @@ export function MyRequests() {
   const paged = usePaged("list_my_requests", { p_kind: kind || null, p_state: state || null }, "p_before_created_at", (r) => r.created_at);
   return (
     <>
-      <PageTitle title="My requests" back="/explore" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />
+      <PageTitle title="My requests" back="/action" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />
       <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
         <PillTabs label="Request type" tabs={MY_KINDS} value={kind} onChange={setKind} />
         <List
@@ -353,14 +353,14 @@ export function MyRequestDetail({ id }: { id: string }) {
   const act = async (fn: string, reason: string, done: string) => {
     try {
       const r = await rpc<RequestDetail>(fn, { p_request_id: id, p_expected_version: q.data!.version, p_reason: reason || null });
-      await q.mutate(r, { revalidate: true });
+      void q.mutate(r, { revalidate: true });
       setSheet(null);
       setNotice({ tone: "success", text: done });
     } catch (e) {
       if (e instanceof ApiError && e.code === "STALE_VERSION") {
         setSheet(null);
         setNotice({ tone: "warning", text: "This request changed. We reloaded it; check it and try again." });
-        await q.mutate();
+        void q.mutate();
         return;
       }
       throw e;
@@ -466,14 +466,14 @@ export function ReviewQueue({ initialScope }: { initialScope?: Scope }) {
   if (!c.canReview)
     return (
       <>
-        <PageTitle title="Review requests" back="/explore" />
+        <PageTitle title="Review requests" back="/action?tab=hr" />
         <EmptyState art="lock" title="Only HR or Admin can review requests" />
       </>
     );
   const active = (state ? 1 : 0) + (scope !== "mine" ? 1 : 0);
   return (
     <>
-      <PageTitle title="Review requests" back="/explore" action={<FilterButton active={active} onClick={() => setSheet(true)} />} />
+      <PageTitle title="Review requests" back="/action?tab=hr" action={<FilterButton active={active} onClick={() => setSheet(true)} />} />
       <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
         <PillTabs label="Request type" tabs={REVIEW_KINDS} value={kind} onChange={setKind} />
         <List

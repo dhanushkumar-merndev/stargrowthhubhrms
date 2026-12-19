@@ -42,7 +42,7 @@ import { EmployeePicker } from "./payroll";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
-function Page({ title, back = "/explore", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
+function Page({ title, back = "/action?tab=hr", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <>
       <PageTitle title={title} back={back} action={action} />
@@ -257,7 +257,7 @@ export function Offices() {
               onSaved={async () => {
                 setEdit(null);
                 setNotice("Office saved. Phones pick up the change at their next punch.");
-                await q.mutate();
+                void q.mutate();
               }}
             />
           )}
@@ -440,7 +440,7 @@ export function Shifts({ now = new Date() }: { now?: Date }) {
                           pub.run(async () => {
                             await rpc("publish_shift_version", { p_version_id: v.id });
                             setNotice(`${s.name} v${v.version_no} published. Attendance from ${dayLabel(v.effective_from)} uses it.`);
-                            await q.mutate();
+                            void q.mutate();
                           }, "Could not publish.")
                         }
                       >
@@ -466,7 +466,7 @@ export function Shifts({ now = new Date() }: { now?: Date }) {
               onSaved={async () => {
                 setEdit(null);
                 setNotice("Draft saved. Publish it to start using it.");
-                await q.mutate();
+                void q.mutate();
               }}
             />
           )}
@@ -573,7 +573,7 @@ export function Teams({ initialSection = "teams", now = new Date() }: { initialS
     setMgr(null);
     setDept(null);
     setNotice(m);
-    await q.mutate();
+    void q.mutate();
   };
   return (
     <Loadable q={q} title="Teams">
@@ -811,7 +811,7 @@ export function Roles() {
               onSaved={async () => {
                 setEdit(null);
                 setNotice(`${edit.employee.name}'s access changed. They see it at their next sign-in or refresh.`);
-                await q.mutate();
+                void q.mutate();
               }}
             />
           )}

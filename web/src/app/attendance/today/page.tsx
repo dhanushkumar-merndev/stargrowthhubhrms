@@ -1,6 +1,6 @@
 import { MyPunchDay } from "@/components/screens/punch-day";
 
-export const metadata = { title: "My punch · HRMS" };
+export const metadata = { title: "Punch in / out · HRMS" };
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ date?: string }> }) {
   const { date } = await searchParams;

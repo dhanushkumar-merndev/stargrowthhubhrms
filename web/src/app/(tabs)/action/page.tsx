@@ -1,7 +1,8 @@
 import { Action } from "@/components/screens/action";
 
-export const metadata = { title: "Action · HRMS" };
+export const metadata = { title: "Actions · HRMS" };
 
-export default function ActionPage() {
-  return <Action />;
+export default async function ActionPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+  const { tab } = await searchParams;
+  return <Action tab={tab} />;
 }

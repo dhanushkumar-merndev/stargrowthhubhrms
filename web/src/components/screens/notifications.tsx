@@ -71,7 +71,7 @@ export function NotificationsScreen({ now = new Date() }: { now?: Date }) {
                 try {
                   await rpc("mark_notifications_read", { p_ids: null });
                   setReadIds(new Set(rows.map((r) => r.id)));
-                  await q.mutate();
+                  void q.mutate();
                 } catch {
                   setError("Could not mark them as read.");
                 }
@@ -202,7 +202,7 @@ export function NotificationSettings({ support: forced }: { support?: PushSuppor
                         await disablePush();
                         setHere(false);
                         setNotice("Notifications are off for this browser.");
-                        await q.mutate();
+                        void q.mutate();
                       }, "Could not turn notifications off.")
                     }
                   >
@@ -226,7 +226,7 @@ export function NotificationSettings({ support: forced }: { support?: PushSuppor
                       }
                       setHere(true);
                       setNotice("Notifications are on for this browser.");
-                      await q.mutate();
+                      void q.mutate();
                     }, "Could not turn on notifications.")
                   }
                 >
@@ -237,7 +237,7 @@ export function NotificationSettings({ support: forced }: { support?: PushSuppor
             {q.data && <p className="text-body-sm text-text-secondary">Signed-in devices with notifications: {q.data.devices}</p>}
           </div>
         </SectionCard>
-        {q.error ? <ErrorState message="Could not load your settings." onRetry={() => void q.mutate()} /> : !q.data ? <LoadingState /> : <PrefsForm key={JSON.stringify(q.data)} prefs={q.data} saved={saved} onSaved={async () => { await q.mutate(); setSaved(true); }} onEdit={() => setSaved(false)} />}
+        {q.error ? <ErrorState message="Could not load your settings." onRetry={() => void q.mutate()} /> : !q.data ? <LoadingState /> : <PrefsForm key={JSON.stringify(q.data)} prefs={q.data} saved={saved} onSaved={async () => { void q.mutate(); setSaved(true); }} onEdit={() => setSaved(false)} />}
       </div>
     </>
   );

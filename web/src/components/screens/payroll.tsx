@@ -88,12 +88,12 @@ export function SalaryCard({ s, editable, onEdit }: { s: Salary; editable?: bool
 
 export function MySalary() {
   const q = useRpc<Salary>("get_my_salary", {});
-  if (q.error) return <><PageTitle title="Salary" back="/explore" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="Salary" back="/explore" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title="Salary" back="/action" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title="Salary" back="/action" /><LoadingState /></>;
   const req = q.data.bank_request && PENDING.includes(q.data.bank_request.state) ? q.data.bank_request : null;
   return (
     <>
-      <PageTitle title="Salary" back="/explore" />
+      <PageTitle title="Salary" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         {req && (
           <Banner tone="info">
@@ -157,7 +157,7 @@ export function BankDetails({ onDone }: { onDone?: () => void }) {
       op.current = null;
       setDone("Sent to HR. Your salary keeps going to the current account until HR approves the change.");
       onDone?.();
-      await q.mutate();
+      void q.mutate();
     } catch (x) {
       if (!(x instanceof ApiError && x.isNetwork)) op.current = null;
       if (x instanceof ApiError) {
@@ -218,7 +218,7 @@ export function Payslips() {
   const [open, setOpen] = useState<PayslipSlot | null>(null);
   return (
     <>
-      <PageTitle title="Payslips" back="/explore" />
+      <PageTitle title="Payslips" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-2 p-page">
         {q.error ? (
           <ErrorState message={msg(q.error, "Could not load payslips.")} onRetry={() => q.mutate()} />
@@ -375,7 +375,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
       if (paid != null) await rpc("set_payslip_amount", { p_employee_id: emp.id, p_salary_month: uploaded.slip.salary_month, p_net_amount: paid });
       setNotice(`${monthLabel(uploaded.slip.salary_month)} payslip published for ${emp.name}${paid != null ? " with the amount paid" : ""}.`);
       reset();
-      await recent.mutate();
+      void recent.mutate();
     } catch (x) {
       setError(x instanceof ApiError && x.code === "STALE_VERSION" ? "This payslip changed. Upload it again." : msg(x, "Could not publish."));
     } finally {
@@ -666,20 +666,20 @@ export function Documents({ now = new Date(), policiesOnly = false }: { now?: Da
   const [removing, setRemoving] = useState<DocItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const title = policiesOnly ? "Company policies" : "Documents";
-  if (q.error) return <><PageTitle title={title} back="/explore" /><ErrorState message={msg(q.error, "Could not load documents.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title={title} back="/explore" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title={title} back="/action" /><ErrorState message={msg(q.error, "Could not load documents.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title={title} back="/action" /><LoadingState /></>;
   const d = q.data;
   const done = (text: string) => async () => {
     setAdding(null);
     setRenaming(null);
     setRemoving(null);
     setNotice(text);
-    await q.mutate();
+    void q.mutate();
   };
   const full = d.count >= d.limit;
   return (
     <>
-      <PageTitle title={title} back="/explore" />
+      <PageTitle title={title} back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
         {notice && <Banner tone="success">{notice}</Banner>}
         <section className="flex flex-col gap-2">

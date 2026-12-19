@@ -111,7 +111,7 @@ export function TwoStepSettings() {
               setCodes(r.data.recovery_codes);
               setSetup(null);
               reset("codes");
-              await q.mutate();
+              void q.mutate();
             }, "Could not turn on two-step sign-in.");
           }}
         >
@@ -181,7 +181,7 @@ export function TwoStepSettings() {
                 setCodes(r.data.recovery_codes);
                 reset("codes");
               }
-              await q.mutate();
+              void q.mutate();
             }, "Could not do that.");
           }}
         >

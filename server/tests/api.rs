@@ -4914,7 +4914,7 @@ fn tiny_jpeg() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn outdoor_punch_in_with_a_photo_counts_and_the_leader_can_reject_it() {
+async fn outdoor_punch_in_waits_for_hr_approval_then_counts() {
     let (store, _dir) = temp_store();
     let Some(t) = setup_with(Some(store)).await else {
         return;
@@ -4973,7 +4973,7 @@ async fn outdoor_punch_in_with_a_photo_counts_and_the_leader_can_reject_it() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    assert_eq!(r.body["data"]["status"], "counted");
+    assert_eq!(r.body["data"]["status"], "pending", "{}", r.body);
     let id = r.body["data"]["id"].as_str().unwrap().to_owned();
     let r = t
         .rpc(
@@ -4984,9 +4984,10 @@ async fn outdoor_punch_in_with_a_photo_counts_and_the_leader_can_reject_it() {
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT);
 
+    // Waiting for approval: it does not count yet, but the person may punch out.
     let day = t.rpc("get_my_punch_day", json!({}), &member.cookie).await;
     assert_eq!(
-        day.body["data"]["outdoor"]["status"], "counted",
+        day.body["data"]["outdoor"]["status"], "pending",
         "{}",
         day.body
     );
@@ -4999,6 +5000,7 @@ async fn outdoor_punch_in_with_a_photo_counts_and_the_leader_can_reject_it() {
     );
 
     // The leader and HR are told and can see it (and the photo); others cannot.
+    // Only HR/Admin may decide.
     assert_eq!(t.notified(&lead.id, "attendance.outdoor_in").await, 1);
     assert_eq!(t.notified(&hr.id, "attendance.outdoor_in").await, 1);
     assert_eq!(t.notified(&other.id, "attendance.outdoor_in").await, 0);
@@ -5009,7 +5011,10 @@ async fn outdoor_punch_in_with_a_photo_counts_and_the_leader_can_reject_it() {
         "{}",
         l.body
     );
-    assert_eq!(l.body["data"]["rows"][0]["can_reject"], true);
+    assert_eq!(l.body["data"]["rows"][0]["can_review"], false);
+    let h = t.rpc("list_outdoor_punches", json!({}), &hr.cookie).await;
+    assert_eq!(h.body["data"]["pending"], 1, "{}", h.body);
+    assert_eq!(h.body["data"]["rows"][0]["can_review"], true);
     let o = t
         .rpc("list_outdoor_punches", json!({}), &other.cookie)
         .await;
@@ -5019,41 +5024,68 @@ async fn outdoor_punch_in_with_a_photo_counts_and_the_leader_can_reject_it() {
         .await;
     assert_eq!(s, StatusCode::OK);
     let (s, _, _) = t
+        .fetch(&hr.cookie, &format!("/v1/files/{ver}?purpose=review"))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _, _) = t
         .fetch(&other.cookie, &format!("/v1/files/{ver}?purpose=review"))
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 
-    // Punch out from the app, then the leader rejects it.
+    // Punch out from the app while it waits.
     let r = t.rpc("app_punch_out", json!({}), &member.cookie).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
-    let rej = |c: String, reason: &'static str| {
+
+    let review = |c: String, approve: bool, note: &'static str| {
         let (t, id) = (&t, id.clone());
         async move {
             t.rpc(
-                "reject_outdoor_punch",
-                json!({ "p_id": id, "p_reason": reason }),
+                "review_outdoor_punch",
+                json!({ "p_id": id, "p_approve": approve, "p_note": note }),
                 &c,
             )
             .await
         }
     };
+    for c in [&other, &member, &lead] {
+        assert_eq!(
+            review(c.cookie.clone(), true, "").await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
     assert_eq!(
-        rej(other.cookie.clone(), "No").await.status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        rej(member.cookie.clone(), "No").await.status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        rej(lead.cookie.clone(), "").await.body["error"]["field_errors"]["reason"],
+        review(hr.cookie.clone(), false, "").await.body["error"]["field_errors"]["reason"],
         "required"
     );
-    let r = rej(lead.cookie.clone(), "Not on the visit plan").await;
+
+    // HR approves: now it counts, and the person is told.
+    let r = review(hr.cookie.clone(), true, "").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.body["data"]["status"], "counted");
+    assert_eq!(
+        t.notified(&member.id, "attendance.outdoor_approved").await,
+        1
+    );
+    let day = t.rpc("get_my_punch_day", json!({}), &member.cookie).await;
+    assert_eq!(day.body["data"]["outdoor"]["status"], "counted");
+    assert!(day.body["data"]["outdoor"]["punch_out_at"].is_string());
+    assert_eq!(
+        review(hr.cookie.clone(), true, "").await.status,
+        StatusCode::CONFLICT
+    );
+
+    // Taking it back afterwards (the older reject call still works).
+    let r = t
+        .rpc(
+            "reject_outdoor_punch",
+            json!({ "p_id": id, "p_reason": "Not on the visit plan" }),
+            &hr.cookie,
+        )
+        .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     assert_eq!(r.body["data"]["status"], "rejected");
     assert_eq!(
-        rej(hr.cookie.clone(), "Again").await.status,
+        review(hr.cookie.clone(), false, "Again").await.status,
         StatusCode::CONFLICT
     );
     assert_eq!(

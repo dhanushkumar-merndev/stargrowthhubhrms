@@ -39,7 +39,7 @@ export function Settings() {
     try {
       if (id === "others") await rpc("end_my_other_sessions");
       else await rpc("end_my_session", { p_session_id: id });
-      await sessions.mutate();
+      void sessions.mutate();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Could not sign that device out.");
     } finally {
@@ -50,7 +50,7 @@ export function Settings() {
   const others = (sessions.data ?? []).filter((s) => !s.current).length;
   return (
     <div className="min-h-dvh">
-      <PageTitle title="Settings" back="/explore" />
+      <PageTitle title="Settings" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
         <SectionCard>
           <p className="text-title-md font-medium">{context?.employee.name}</p>

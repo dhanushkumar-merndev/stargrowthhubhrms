@@ -80,9 +80,11 @@ describe("punch rules", () => {
     expect(clockIn("2026-11-16T03:35:00Z", TZ)).toBe("09:05");
     expect(clockIn(null, TZ)).toBe("");
   });
-  it("menus: everyone gets My punch and outdoor; HR gets the review lists", () => {
+  it("menus: one Punch in / out entry (office and outdoor); HR gets the review lists", () => {
     const labels = (role: "employee" | "hr") => actionScopes(caps(ctx(role))).flatMap((s) => s.items.map((i) => i.label));
-    expect(labels("employee")).toEqual(expect.arrayContaining(["My punch", "Outdoor punch-in"]));
+    expect(labels("employee")).toContain("Punch in / out");
+    expect(labels("employee")).not.toContain("Outdoor punch-in");
+    expect(labels("employee")).not.toContain("My punch");
     expect(labels("employee")).not.toContain("Punch fix requests");
     expect(labels("hr")).toEqual(expect.arrayContaining(["Punch fix requests", "Outdoor punch-ins"]));
   });
@@ -103,7 +105,7 @@ describe("My punch", () => {
     wrap(<MyPunchDay now={NOW} />);
     expect(await screen.findByText("At Front door")).toBeInTheDocument();
     expect(screen.getByText("9:05 am")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Punch in for outdoor work" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Working outside? Punch in here" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Punch out" }));
     const sheet = screen.getByRole("dialog", { name: "Punch out" });
     await user.click(within(sheet).getByRole("button", { name: "Punch out now" }));
@@ -132,7 +134,7 @@ describe("My punch", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/rpc/app_punch_out")?.body).toEqual({ p_date: "2026-11-16", p_out_time: "10:00", p_reason: "Left for a client" }));
   });
 
-  it("not in yet: points to the machine and to outdoor punch-in; days switch", async () => {
+  it("not in yet: points to the machine and offers outdoor punch-in on the same screen; days switch", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({
       "/rpc/get_session_context": () => ok(ctx("employee")),
@@ -141,7 +143,8 @@ describe("My punch", () => {
     wrap(<MyPunchDay now={NOW} />);
     expect(await screen.findByText("Not punched in yet")).toBeInTheDocument();
     expect(screen.getByText(/Punch in at the attendance machine/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Punch in for outdoor work" })).toHaveAttribute("href", "/attendance/outdoor/new");
+    await user.click(screen.getByRole("button", { name: "Working outside? Punch in here" }));
+    expect(screen.getByRole("form", { name: "Outdoor punch-in" })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Yesterday" }));
     expect(await screen.findByText("No punch that day")).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/rpc/get_my_punch_day" && (c.body as { p_date: string }).p_date === "2026-11-15")).toBe(true);
@@ -174,6 +177,26 @@ describe("My punch", () => {
     expect(await screen.findByText("Request withdrawn.")).toBeInTheDocument();
   });
 
+  it("an outdoor punch-in waiting for approval says so", async () => {
+    mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_my_punch_day": () => ok(pday({ can_outdoor_in: false, outdoor: outdoor({ status: "pending", can_reject: false }) })),
+    });
+    wrap(<MyPunchDay now={NOW} />);
+    expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
+    expect(screen.getByText(/The day counts once it is approved/)).toBeInTheDocument();
+  });
+
+  it("an approved outdoor day says who approved it", async () => {
+    mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_my_punch_day": () => ok(pday({ can_outdoor_in: false, outdoor: outdoor({ approved_by: "Hema HR" }) })),
+    });
+    wrap(<MyPunchDay now={NOW} />);
+    expect(await screen.findByText("Approved")).toBeInTheDocument();
+    expect(screen.getByText("Approved by Hema HR. It counts as a working day.")).toBeInTheDocument();
+  });
+
   it("an outdoor day shows its status and a rejection", async () => {
     mockFetch({
       "/rpc/get_session_context": () => ok(ctx("employee")),
@@ -181,7 +204,7 @@ describe("My punch", () => {
     });
     wrap(<MyPunchDay now={NOW} />);
     expect(await screen.findByText("Outdoor work")).toBeInTheDocument();
-    expect(screen.getByText("Rejected by Lead Person: Not on the plan")).toBeInTheDocument();
+    expect(screen.getByText("Not approved by Lead Person: Not on the plan")).toBeInTheDocument();
   });
 
   it("server refusals are shown", async () => {
@@ -199,23 +222,29 @@ describe("My punch", () => {
 });
 
 describe("Outdoor punch-in", () => {
-  it("needs a reason and a photo, then uploads and punches in with the location", async () => {
+  it("needs a reason and a photo, then uploads and sends it for approval with the location", async () => {
     const user = userEvent.setup();
+    let d = pday({});
     const calls = mockFetch({
       "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_my_punch_day": () => ok(d),
       "/files": () => [201, { data: { file_version_id: "v9" } }],
-      "/rpc/outdoor_punch_in": () => ok(outdoor()),
+      "/rpc/outdoor_punch_in": () => {
+        d = pday({ can_outdoor_in: false, outdoor: outdoor({ status: "pending", can_reject: false }) });
+        return ok(d.outdoor);
+      },
     });
     const locate = vi.fn(async () => ({ latitude: 13.08, longitude: 80.27 }));
-    wrap(<OutdoorPunchIn locate={locate} />);
-    await user.click(screen.getByRole("button", { name: "Punch in" }));
+    wrap(<OutdoorPunchIn locate={locate} now={NOW} />);
+    await user.click(await screen.findByRole("button", { name: "Send for approval" }));
     expect(screen.getByText("Say where you are and what the work is.")).toBeInTheDocument();
     expect(screen.getByText("Take a photo as proof.")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Where are you, and what is the work?"), "Client visit at Anna Nagar");
     await user.upload(screen.getByLabelText("Photo as proof"), new File(["jpegbytes"], "site.jpg", { type: "image/jpeg" }));
     expect(screen.getByAltText("Your photo")).toHaveAttribute("src", "blob:photo");
-    await user.click(screen.getByRole("button", { name: "Punch in" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/attendance/today"));
+    await user.click(screen.getByRole("button", { name: "Send for approval" }));
+    expect(await screen.findByText(/It counts once HR or Admin approves it/)).toBeInTheDocument();
+    expect(await screen.findByText("Waiting for approval")).toBeInTheDocument();
     const up = calls.find((c) => c.path === "/files")!;
     expect(up.query.get("class")).toBe("correction_attachment");
     expect(calls.find((c) => c.path === "/rpc/outdoor_punch_in")!.body).toEqual({
@@ -227,12 +256,13 @@ describe("Outdoor punch-in", () => {
     const calls = mockFetch({
       "/rpc/get_session_context": () => ok(ctx("employee")),
       "/files": () => [201, { data: { file_version_id: "v9" } }],
+      "/rpc/get_my_punch_day": () => ok(pday({})),
       "/rpc/outdoor_punch_in": () => fail(409, "CONFLICT", "You already punched in at the machine today."),
     });
-    wrap(<OutdoorPunchIn locate={async () => null} />);
-    await user.type(screen.getByLabelText("Where are you, and what is the work?"), "Site survey at the port");
+    wrap(<OutdoorPunchIn locate={async () => null} now={NOW} />);
+    await user.type(await screen.findByLabelText("Where are you, and what is the work?"), "Site survey at the port");
     await user.upload(screen.getByLabelText("Photo as proof"), new File(["x"], "s.png", { type: "image/png" }));
-    await user.click(screen.getByRole("button", { name: "Punch in" }));
+    await user.click(screen.getByRole("button", { name: "Send for approval" }));
     expect(await screen.findByText("You already punched in at the machine today.")).toBeInTheDocument();
     expect((calls.find((c) => c.path === "/rpc/outdoor_punch_in")!.body as { p_latitude: unknown }).p_latitude).toBeNull();
     expect(push).not.toHaveBeenCalled();
@@ -240,6 +270,27 @@ describe("Outdoor punch-in", () => {
 });
 
 describe("Outdoor punch-ins (review)", () => {
+  it("shows the waiting ones first and approves with one tap", async () => {
+    const user = userEvent.setup();
+    let rows = [outdoor({ status: "pending", can_review: true, can_reject: false }), outdoor({ id: "o2", employee: { id: "x", code: "EMP9", name: "Ravi" } })];
+    const calls = mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("hr")),
+      "/rpc/list_outdoor_punches": () => ok({ from: "2026-11-10", to: "2026-11-16", pending: rows.filter((r) => r.status === "pending").length, rows }),
+      "/rpc/review_outdoor_punch": () => {
+        rows = [outdoor({ approved_by: "Hema HR" }), rows[1]];
+        return ok(rows[0]);
+      },
+    });
+    wrap(<OutdoorReview now={NOW} />);
+    expect(await screen.findByText("Asha Rao")).toBeInTheDocument();
+    expect(screen.queryByText("Ravi")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Waiting (1)" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("Approved Asha Rao's outdoor punch-in. They have been told.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/review_outdoor_punch")!.body).toEqual({ p_id: "o1", p_approve: true, p_note: null });
+    expect(await screen.findByText("Nothing waiting for approval")).toBeInTheDocument();
+  });
+
   it("lists them, opens the photo and rejects with a reason", async () => {
     const user = userEvent.setup();
     let rows = [outdoor(), outdoor({ id: "o2", employee: { id: "x", code: "EMP9", name: "Ravi" }, can_reject: false, latitude: null, longitude: null })];
@@ -247,12 +298,13 @@ describe("Outdoor punch-ins (review)", () => {
       "/rpc/get_session_context": () => ok(ctx("hr")),
       "/rpc/list_outdoor_punches": () => ok({ from: "2026-11-10", to: "2026-11-16", rows }),
       "/files/v1": () => [200, "jpegbytes"],
-      "/rpc/reject_outdoor_punch": () => {
+      "/rpc/review_outdoor_punch": () => {
         rows = [outdoor({ status: "rejected", reject_reason: "Not on the plan", can_reject: false }), rows[1]];
         return ok(rows[0]);
       },
     });
     wrap(<OutdoorReview now={NOW} />);
+    await user.click(await screen.findByRole("tab", { name: "Last 7 days" }));
     expect(await screen.findByText("Asha Rao")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/rpc/list_outdoor_punches")!.body).toEqual({ p_from: "2026-11-10", p_to: "2026-11-16" });
     expect(screen.getAllByRole("link", { name: "Map" })).toHaveLength(1);
@@ -268,7 +320,8 @@ describe("Outdoor punch-ins (review)", () => {
     await user.type(within(sheet).getByLabelText("Reason"), "Not on the plan");
     await user.click(within(sheet).getByRole("button", { name: "Reject" }));
     expect(await screen.findByText("Rejected. They have been told.")).toBeInTheDocument();
-    expect(await screen.findByText("Rejected: Not on the plan")).toBeInTheDocument();
+    expect(await screen.findByText("Not approved: Not on the plan")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/review_outdoor_punch")!.body).toEqual({ p_id: "o1", p_approve: false, p_note: "Not on the plan" });
   });
 });
 
