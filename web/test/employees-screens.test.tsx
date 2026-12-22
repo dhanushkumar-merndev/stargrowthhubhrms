@@ -101,7 +101,7 @@ describe("Employees list", () => {
     expect(employee).toHaveAttribute("href", "/employees/e2");
     expect(within(employee).getByText("Setup pending")).toBeInTheDocument();
     expect(screen.getByText("2 of 20 active accounts used.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add" })).toHaveAttribute("href", "/employees/new");
+    expect(screen.getByRole("link", { name: "Add employee" })).toHaveAttribute("href", "/employees/new");
     await user.click(screen.getByRole("tab", { name: "Setup pending" }));
     expect(await screen.findByRole("link", { name: /New hire/ })).toHaveAttribute("href", "/employees/e3");
     await user.click(screen.getByRole("tab", { name: "Inactive" }));
@@ -189,7 +189,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("Employee detail", () => {
-  const routes = (extra = {}) => ({ ...session("hr"), "/rpc/get_employee": () => ok(detail()), "/rpc/list_org_structure": () => ok(structure), ...extra });
+  const routes = (extra = {}) => ({ ...session("hr"), "/rpc/get_employee": () => ok(detail()), "/rpc/list_org_structure": () => ok(structure), "/rpc/get_hours_report_days": () => ok({ rows: [] }), ...extra });
 
   it("deactivating needs a reason and sends the version and last day", async () => {
     const user = userEvent.setup();

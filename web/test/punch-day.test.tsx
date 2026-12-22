@@ -80,13 +80,13 @@ describe("punch rules", () => {
     expect(clockIn("2026-11-16T03:35:00Z", TZ)).toBe("09:05");
     expect(clockIn(null, TZ)).toBe("");
   });
-  it("menus: one Punch in / out entry (office and outdoor); HR decides them all in the Request center", () => {
+  it("menus: one Punch in / out entry (office and outdoor); HR decides them all in the Approvals", () => {
     const labels = (role: "employee" | "hr") => actionScopes(caps(ctx(role))).flatMap((s) => s.items.map((i) => i.label));
     expect(labels("employee")).toContain("Punch in / out");
     expect(labels("employee")).not.toContain("Outdoor punch-in");
     expect(labels("employee")).not.toContain("My punch");
     expect(labels("employee")).not.toContain("Punch fix requests");
-    expect(labels("hr")).toContain("Request center");
+    expect(labels("hr")).toContain("Approvals");
     expect(labels("hr")).not.toContain("Punch fix requests");
     expect(labels("hr")).not.toContain("Outdoor punch-ins");
   });

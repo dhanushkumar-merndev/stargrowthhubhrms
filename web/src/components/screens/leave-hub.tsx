@@ -39,7 +39,7 @@ export function LeaveHub({ tab, year }: { tab?: string; year?: number }) {
   return (
     <>
       <PageTitle title="Leave & holidays" back="/action" />
-      <div className="mx-auto flex max-w-xl flex-col gap-4 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-5xl">
+      <div className="mx-auto flex max-w-xl flex-col gap-4 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-none">
         <PillTabs label="Leave sections" tabs={LEAVE_TABS} value={active} onChange={setCurrent} />
         <div role="tabpanel" aria-label={LEAVE_TABS.find((t) => t.id === active)?.label}>
           {active === "balance" && <LeaveBalances embedded />}

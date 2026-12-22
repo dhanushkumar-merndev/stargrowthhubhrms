@@ -1,10 +1,19 @@
 import type { Metadata, Viewport } from "next";
-import { Roboto } from "next/font/google";
+import localFont from "next/font/local";
 import { Providers } from "@/components/providers";
 import { ServiceWorker } from "@/components/service-worker";
 import "./globals.css";
 
-const roboto = Roboto({ subsets: ["latin"], weight: ["400", "500", "700"], display: "swap", variable: "--font-roboto" });
+// Served from our own origin (no Google request at build or run time).
+const inter = localFont({
+  src: [
+    { path: "../fonts/inter-440.woff2", weight: "100 560", style: "normal" },
+    { path: "../fonts/inter-680.woff2", weight: "561 900", style: "normal" },
+  ],
+  display: "swap",
+  variable: "--font-inter",
+});
+const newsreader = localFont({ src: "../fonts/newsreader.woff2", weight: "500", display: "swap", variable: "--font-newsreader" });
 
 export const metadata: Metadata = {
   title: "HRMS",
@@ -20,7 +29,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#FFFFFF",
+  themeColor: "#FFFDF8",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -28,7 +37,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={roboto.variable}>
+    <html lang="en" className={`${inter.variable} ${newsreader.variable}`}>
       <body>
         <Providers>{children}</Providers>
         <ServiceWorker />

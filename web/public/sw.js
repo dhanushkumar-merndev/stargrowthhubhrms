@@ -4,10 +4,10 @@
 // - Shows Web Push notifications. The payload is minimal (title, body, url);
 //   no salary or medical values are ever sent in a push.
 
-const VERSION = "v2";
+const VERSION = "v3";
 const STATIC_CACHE = `hrms-static-${VERSION}`;
 const OFFLINE_URL = "/offline";
-const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/badge-96.png", "/favicon.png"];
+const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/icons/badge-96.png", "/icons/logo-144.png", "/favicon.png"];
 
 // One logo per notification. Android shows the small `badge` in the status
 // bar and header AND the large `icon` beside the text, so passing both shows
@@ -48,6 +48,7 @@ self.addEventListener("fetch", (event) => {
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
+    (url.pathname.startsWith("/scenes/") && url.pathname.endsWith(".webp")) ||
     url.pathname.startsWith("/illus/") ||
     url.pathname.startsWith("/illustrations/")
   ) {

@@ -4,7 +4,9 @@ import { useState, type FormEvent } from "react";
 import { ApiError } from "@/lib/api";
 import { employeeCodeError } from "@/lib/routing";
 import { useSession } from "@/lib/session";
-import { Art, Banner, Button, TextField } from "../ui";
+import { Glyph } from "../glyphs";
+import { Banner, Button, TextField } from "../ui";
+import { SignInFrame } from "./sign-in-frame";
 
 export function LoginForm({ initialCode = "" }: { initialCode?: string }) {
   const { login, loginTwoStep, message } = useSession();
@@ -66,16 +68,9 @@ export function LoginForm({ initialCode = "" }: { initialCode?: string }) {
 
   if (challenge) {
     return (
-      <main className="grid min-h-dvh place-items-center bg-surface px-8 py-8">
-        <form onSubmit={submitCode} noValidate className="flex w-full max-w-[440px] flex-col">
-          <div className="mx-auto">
-            <Art name="lock" size={88} />
-          </div>
-          <h1 className="mt-4 text-center text-headline-md font-medium">Two-step sign-in</h1>
-          <p className="mt-2 text-center text-body-md text-text-secondary">
-            {recovery ? "Enter one of the recovery codes you saved. Each code works once." : "Open your authenticator app and enter the 6-digit code for HRMS."}
-          </p>
-          <div className="mt-8 flex flex-col gap-4">
+      <SignInFrame title="Two-step sign-in" subtitle={recovery ? "Enter one of the recovery codes you saved. Each code works once." : "Open your authenticator app and enter the 6-digit code for HRMS."}>
+        <form onSubmit={submitCode} noValidate className="flex flex-col">
+          <div className="flex flex-col gap-4">
             <TextField
               label={recovery ? "Recovery code" : "6-digit code"}
               autoComplete="one-time-code"
@@ -90,7 +85,7 @@ export function LoginForm({ initialCode = "" }: { initialCode?: string }) {
             />
             {error && <Banner>{error}</Banner>}
           </div>
-          <Button type="submit" busy={busy} className="mt-8">
+          <Button type="submit" busy={busy} className="mt-6">
             Verify
           </Button>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
@@ -117,19 +112,14 @@ export function LoginForm({ initialCode = "" }: { initialCode?: string }) {
           </div>
           <p className="mt-2 text-center text-body-sm text-text-secondary">Lost your phone and codes? Ask your Admin to turn off two-step sign-in for you.</p>
         </form>
-      </main>
+      </SignInFrame>
     );
   }
 
   return (
-    <main className="grid min-h-dvh place-items-center bg-surface px-8 py-8">
-      <form onSubmit={submit} noValidate className="flex w-full max-w-[440px] flex-col">
-        <div className="mx-auto">
-          <Art name="attendance" size={110} big />
-        </div>
-        <h1 className="mt-4 text-center text-headline-md font-medium">Welcome</h1>
-        <p className="mt-2 text-center text-body-md text-text-secondary">Sign in with your employee ID</p>
-        <div className="mt-8 flex flex-col gap-4">
+    <SignInFrame title="Welcome back" subtitle="Sign in to your HRMS workspace.">
+      <form onSubmit={submit} noValidate className="flex flex-col">
+        <div className="flex flex-col gap-4">
           {message && !error && <Banner tone="warning">{message}</Banner>}
           <TextField
             label="Employee ID"
@@ -146,6 +136,7 @@ export function LoginForm({ initialCode = "" }: { initialCode?: string }) {
           />
           <TextField
             label="Password"
+            placeholder="Enter your password"
             icon="lock"
             revealable
             autoComplete="current-password"
@@ -158,13 +149,17 @@ export function LoginForm({ initialCode = "" }: { initialCode?: string }) {
           />
           {error && <Banner>{error}</Banner>}
         </div>
-        <Button type="submit" busy={busy} className="mt-8">
+        <Button type="submit" busy={busy} className="mt-6">
           Sign in
         </Button>
-        <p className="mt-4 text-center text-body-md text-text-secondary">
-          Forgot your password? Ask HR or your Admin to reset it.
-        </p>
+        <details className="group mt-3 text-body-md">
+          <summary className="flex min-h-11 items-center justify-center gap-1 font-medium text-text-secondary hover:text-text">
+            Need help signing in?
+            <Glyph name="expand_more" size={20} className="transition-transform group-open:rotate-180" />
+          </summary>
+          <p className="rounded-row bg-sunken px-4 py-3 text-center text-text-secondary">New here or forgot your password? Ask HR or your Admin to reset it.</p>
+        </details>
       </form>
-    </main>
+    </SignInFrame>
   );
 }

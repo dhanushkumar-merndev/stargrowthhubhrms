@@ -47,7 +47,7 @@ export function SignInShare({ code, name, password }: { code: string; name?: str
         <label className="text-body-sm text-text-secondary">
           Select and copy the sign-in details.
           <textarea
-            className="mt-1 w-full rounded-input border border-border bg-surface p-2 text-text"
+            className="mt-1 w-full rounded-input border border-rim bg-white p-2 text-text"
             value={details()}
             onFocus={(e) => e.currentTarget.select()}
             rows={5}

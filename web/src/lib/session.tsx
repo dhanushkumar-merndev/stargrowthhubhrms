@@ -4,6 +4,7 @@ import { disablePush } from "./push";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import { ApiError, authApi, onSessionProblem, rpc } from "./api";
+import { dropPrefetched, opensOnHome, prefetchHome, setKnown } from "./prefetch";
 import { caps, type Caps, type SessionContext } from "./roles";
 import type { Phase } from "./routing";
 
@@ -36,7 +37,10 @@ export function SessionProvider({ children, initialPhase = "loading" }: { childr
   // Only someone who HAD a session sees "session expired" on the sign-in screen.
   const hadSession = useRef(false);
 
-  const clearCache = useCallback(() => mutate(() => true, undefined, { revalidate: false }), [mutate]);
+  const clearCache = useCallback(() => {
+    dropPrefetched();
+    return mutate(() => true, undefined, { revalidate: false });
+  }, [mutate]);
 
   const load = useCallback(() => {
     const mine = ++seq.current;
@@ -46,10 +50,12 @@ export function SessionProvider({ children, initialPhase = "loading" }: { childr
         hadSession.current = true;
         setContext(ctx);
         setPhase(phaseFor(ctx));
+        setKnown(phaseFor(ctx) === "ready");
       },
       (e: unknown) => {
         if (mine !== seq.current) return;
         if (e instanceof ApiError && e.isSignedOut) {
+          setKnown(false);
           setContext(null);
           setPhase("signedOut");
         } else {
@@ -64,7 +70,9 @@ export function SessionProvider({ children, initialPhase = "loading" }: { childr
   }, [load]);
 
   useEffect(() => {
-    if (initialPhase === "loading") void load();
+    if (initialPhase !== "loading") return;
+    if (opensOnHome()) prefetchHome();
+    void load();
   }, [initialPhase, load]);
 
   // Any API call that discovers a dead session sends the user to sign-in.
@@ -73,6 +81,7 @@ export function SessionProvider({ children, initialPhase = "loading" }: { childr
       onSessionProblem((e) => {
         if (e.isSignedOut) {
           seq.current++;
+          setKnown(false);
           setContext(null);
           if (hadSession.current) setMessage(e.message || "Please sign in again.");
           hadSession.current = false;
@@ -114,6 +123,7 @@ export function SessionProvider({ children, initialPhase = "loading" }: { childr
       await Promise.race([disablePush().catch(() => undefined), new Promise((r) => setTimeout(r, 1500))]);
       await authApi.logout();
     } finally {
+      setKnown(false);
       setContext(null);
       setMessage(null);
       setPhase("signedOut");

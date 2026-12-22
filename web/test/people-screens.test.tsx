@@ -279,8 +279,9 @@ describe("Payroll uploads", () => {
   const slip = (current: string | null) => ({ payslip_id: "ps1", salary_month: "2026-10-01", version: 5, employee: { id: "e2", code: "EMP002", name: "Ravi K" }, published_at: null, current_file_version_id: current, versions: [] });
 
   async function pickAndUpload(user: ReturnType<typeof userEvent.setup>) {
-    await user.type(await screen.findByLabelText("Employee"), "ravi");
-    await user.click(await screen.findByRole("button", { name: /Ravi K/ }));
+    const pick = await screen.findByLabelText("Employee");
+    await screen.findByRole("option", { name: /Ravi K/ });
+    await user.selectOptions(pick, "e2");
     const month = screen.getByLabelText("Salary month");
     await user.clear(month);
     await user.type(month, "2026-10");

@@ -90,7 +90,7 @@ export function DevicesConsole({ initialTab = "today" }: { initialTab?: TabKey }
   return (
     <>
       <PageTitle title="Attendance machines" back="/action?tab=hr" />
-      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-3xl flex-col gap-4 p-page lg:max-w-none">
         <div role="tablist" aria-label="Sections" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {TABS.map((t) => (
             <button
@@ -100,7 +100,7 @@ export function DevicesConsole({ initialTab = "today" }: { initialTab?: TabKey }
               aria-selected={tab === t.key}
               onClick={() => select(t.key)}
               className={cx(
-                "min-h-10 shrink-0 rounded-[20px] px-4 text-body-md font-semibold",
+                "min-h-10 shrink-0 rounded-full px-4 text-body-md font-semibold",
                 tab === t.key ? "bg-primary text-white" : "border border-border bg-surface text-text",
               )}
             >
@@ -122,7 +122,7 @@ export function ConnDot({ conn }: { conn: Conn }) {
   const label = { connecting: "Connecting…", live: "Live", offline: "Reconnecting…" }[conn];
   return (
     <span className="inline-flex items-center gap-1.5 text-body-sm text-text-secondary" data-conn={conn}>
-      <span className={cx("size-2 rounded-full", conn === "live" ? "bg-success" : conn === "offline" ? "bg-error" : "bg-[#9aa1ac]")} />
+      <span className={cx("size-2 rounded-full", conn === "live" ? "bg-success" : conn === "offline" ? "bg-error" : "bg-placeholder")} />
       {label}
     </span>
   );
@@ -161,7 +161,7 @@ function TodayBoard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string 
             value={picked ?? s.today}
             max={s.today}
             onChange={(e) => setPicked(!e.target.value || e.target.value === s.today ? null : e.target.value)}
-            className="min-h-10 rounded-input border border-border bg-surface px-2"
+            className="min-h-10 rounded-input border border-rim bg-white px-2"
           />
           <Button variant="outlined" onClick={() => setRules(true)}>
             Rules
@@ -185,10 +185,10 @@ function TodayBoard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string 
       {d.rows.length === 0 ? (
         <EmptyState art="groups" title="No one to show" body="Active employees appear here once they have a machine PIN." />
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="grid items-start gap-2.5 xl:grid-cols-2">
           {d.rows.map((r) => (
             <li key={r.employee.id}>
-              <SectionCard>
+              <SectionCard className="sm:p-4">
                 <div className="flex items-start gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-title-sm font-semibold">{r.employee.name}</p>
@@ -209,7 +209,7 @@ function TodayBoard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string 
                   </div>
                   <StatusChip label={DAY_STATUS[r.status]?.label ?? r.status} tone={DAY_STATUS[r.status]?.tone ?? "neutral"} />
                 </div>
-                <div className="mt-2 flex gap-2">
+                <div className="-mb-2 -ml-4 mt-1 flex">
                   {r.scan_count > 0 && (
                     <Button variant="text" aria-expanded={open === r.employee.id} onClick={() => setOpen(open === r.employee.id ? null : r.employee.id)}>
                       {open === r.employee.id ? "Hide scans" : `Scans (${r.scan_count})`}
@@ -636,7 +636,7 @@ function UnmatchedCard({
         <label htmlFor={id} className="text-body-sm font-medium">
           Employee for PIN {group.pin}
         </label>
-        <select id={id} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className="min-h-12 rounded-input border border-border bg-surface px-3">
+        <select id={id} value={employeeId} onChange={(e) => setEmployeeId(e.target.value)} className="min-h-12 rounded-input border border-rim bg-white px-3">
           <option value="">Choose employee…</option>
           {people.map((p) => (
             <option key={p.id} value={p.id}>
@@ -881,7 +881,7 @@ export function MachineForm({
         <TextField label="Name" value={f.label} maxLength={80} onChange={(e) => set({ label: e.target.value })} error={errors.label} />
         <label className="flex flex-col gap-1 text-body-sm font-medium">
           Office
-          <select value={f.officeId} onChange={(e) => set({ officeId: e.target.value })} className="min-h-12 rounded-input border border-border bg-surface px-3 text-body-md font-normal">
+          <select value={f.officeId} onChange={(e) => set({ officeId: e.target.value })} className="min-h-12 rounded-input border border-rim bg-white px-3 text-body-md font-normal">
             <option value="">No office</option>
             {offices.map((o) => (
               <option key={o.id} value={o.id}>
@@ -892,7 +892,7 @@ export function MachineForm({
         </label>
         <label className="flex flex-col gap-1 text-body-sm font-medium">
           Connection
-          <select value={f.mode} onChange={(e) => set({ mode: e.target.value as "http" | "https" })} className="min-h-12 rounded-input border border-border bg-surface px-3 text-body-md font-normal">
+          <select value={f.mode} onChange={(e) => set({ mode: e.target.value as "http" | "https" })} className="min-h-12 rounded-input border border-rim bg-white px-3 text-body-md font-normal">
             <option value="http">HTTP (through the relay)</option>
             <option value="https">HTTPS (direct)</option>
           </select>
@@ -900,7 +900,7 @@ export function MachineForm({
         <fieldset className="flex flex-col gap-2">
           <legend className="text-body-sm font-medium">Device token (optional)</legend>
           {editing && (
-            <select value={f.tokenAction} onChange={(e) => set({ tokenAction: e.target.value as DeviceForm["tokenAction"] })} className="min-h-12 rounded-input border border-border bg-surface px-3">
+            <select value={f.tokenAction} onChange={(e) => set({ tokenAction: e.target.value as DeviceForm["tokenAction"] })} className="min-h-12 rounded-input border border-rim bg-white px-3">
               <option value="keep">{device?.has_token ? "Keep the current token" : "No token"}</option>
               <option value="set">Set a new token</option>
               {device?.has_token && <option value="remove">Remove the token</option>}
@@ -1109,7 +1109,7 @@ export function EnrolForm({
             {error && <Banner>{error}</Banner>}
             <label className="flex flex-col gap-1 text-body-sm font-medium">
               Machine
-              <select value={serial} onChange={(e) => setSerial(e.target.value)} className="min-h-12 rounded-input border border-border bg-surface px-3 text-body-md font-normal">
+              <select value={serial} onChange={(e) => setSerial(e.target.value)} className="min-h-12 rounded-input border border-rim bg-white px-3 text-body-md font-normal">
                 {devices.map((d) => (
                   <option key={d.serial} value={d.serial}>
                     {d.label}
@@ -1124,7 +1124,7 @@ export function EnrolForm({
             {what === "finger" && (
               <label className="flex flex-col gap-1 text-body-sm font-medium">
                 Finger
-                <select value={finger} onChange={(e) => setFinger(Number(e.target.value))} className="min-h-12 rounded-input border border-border bg-surface px-3 text-body-md font-normal">
+                <select value={finger} onChange={(e) => setFinger(Number(e.target.value))} className="min-h-12 rounded-input border border-rim bg-white px-3 text-body-md font-normal">
                   {FINGERS.map((f, i) => (
                     <option key={f} value={i}>
                       {f}
@@ -1185,7 +1185,7 @@ function EnrolProgress({
               <span
                 className={cx(
                   "grid size-7 shrink-0 place-items-center rounded-full text-[13px] font-bold",
-                  doneStep ? "bg-success text-white" : current ? "bg-primary text-white" : "bg-[#eff1f4] text-text-secondary",
+                  doneStep ? "bg-success text-white" : current ? "bg-primary text-white" : "bg-sunken text-text-secondary",
                 )}
               >
                 {doneStep ? "✓" : i + 1}

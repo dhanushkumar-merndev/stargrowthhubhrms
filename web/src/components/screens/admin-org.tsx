@@ -760,7 +760,7 @@ export function Roles() {
       {() => (
         <Page title="Roles and access">
           {notice && <Banner tone="success">{notice}</Banner>}
-          <details className="rounded-card border border-border bg-surface p-card">
+          <details className="panel p-4 sm:p-card">
             <summary className="cursor-pointer text-title-sm font-semibold">What each role can do</summary>
             <div className="mt-2 flex flex-col gap-2 text-body-md text-text-secondary">
               {ROLE_HELP.map((t) => (
@@ -785,7 +785,7 @@ export function Roles() {
           ) : (
             <ul className="flex flex-col gap-2">
               {rows.map((g) => (
-                <li key={g.employee.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+                <li key={g.employee.id} className="flex items-center gap-3 panel p-4 sm:p-card">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{g.employee.name}</p>
                     <p className="truncate text-body-sm text-text-secondary">

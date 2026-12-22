@@ -1,6 +1,7 @@
 //! Resolves the session cookie into verified claims for every request.
 
 use axum::{extract::FromRequestParts, http::request::Parts};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use super::token::hash_presented;
@@ -19,29 +20,58 @@ pub struct Session {
     pub request_id: Uuid,
 }
 
-impl FromRequestParts<AppState> for Session {
+/// A well-formed session cookie that has not been checked yet. Whoever takes
+/// this must have the database check it: `resolve`, or rpc::call_as_session.
+#[derive(Debug, Clone, Copy)]
+pub struct Presented {
+    pub token_hash: [u8; 32],
+    pub request_id: Uuid,
+}
+
+impl FromRequestParts<AppState> for Presented {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        let rid = request_id(&parts.headers);
-        let denied = || ApiError::auth_required().with_request_id(Some(rid.to_string()));
+        let request_id = request_id(&parts.headers);
+        let denied = || ApiError::auth_required().with_request_id(Some(request_id.to_string()));
         let token = state.cookie.read(&parts.headers).ok_or_else(denied)?;
         let token_hash = hash_presented(token).ok_or_else(denied)?;
-        let db = state.db()?;
+        Ok(Self {
+            token_hash,
+            request_id,
+        })
+    }
+}
+
+impl Presented {
+    pub fn denied(&self) -> ApiError {
+        ApiError::auth_required().with_request_id(Some(self.request_id.to_string()))
+    }
+
+    pub async fn resolve(self, pool: &PgPool) -> Result<Session, ApiError> {
         let row: Option<(Uuid, Uuid, String)> =
             sqlx::query_as("select session_id, user_id, email from iam.resolve_session($1)")
-                .bind(&token_hash[..])
-                .fetch_optional(&db.pool)
+                .bind(&self.token_hash[..])
+                .fetch_optional(pool)
                 .await?;
-        let (session_id, sub, email) = row.ok_or_else(denied)?;
-        Ok(Self {
+        let (session_id, sub, email) = row.ok_or_else(|| self.denied())?;
+        Ok(Session {
             claims: Claims {
                 sub,
                 session_id,
                 email,
             },
-            token_hash,
-            request_id: rid,
+            token_hash: self.token_hash,
+            request_id: self.request_id,
         })
+    }
+}
+
+impl FromRequestParts<AppState> for Session {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let who = Presented::from_request_parts(parts, state).await?;
+        who.resolve(&state.db()?.pool).await
     }
 }

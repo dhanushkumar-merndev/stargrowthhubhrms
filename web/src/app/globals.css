@@ -1,53 +1,63 @@
 @import "tailwindcss";
 
-/* Design tokens copied from hrms/lib/app/theme.dart (AppColors / AppSpacing).
-   Change them there and here together: the PWA must look like the Android app. */
+/* Cream and red, after the Star Groups design. Every screen reads its colours,
+   radii and type from these tokens; do not hard-code hex values in screens. */
 @theme {
-  --font-sans: var(--font-roboto), Roboto, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-sans: var(--font-inter), Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --font-display: var(--font-newsreader), Newsreader, Georgia, "Times New Roman", serif;
 
-  --color-background: #f6f7f9;
-  --color-surface: #ffffff;
-  --color-text: #263342;
-  --color-text-secondary: #596678;
-  --color-primary: #4b59c7;
-  --color-border: #e3e7ed;
+  --color-background: #faf4ea;
+  --color-surface: #fffdf8;
+  --color-text: #2b1a17;
+  --color-text-secondary: #6b5850;
+  --color-placeholder: #857068;
+  --color-primary: #b3261e;
+  --color-primary-deep: #8c1a15;
+  --color-primary-soft: #fbe7e1;
+  --color-border: #ebdfce;
+  --color-rim: #dccbb6;
+  --color-sunken: #f4ebdd;
 
-  --color-attendance-card: #dfe3ff;
-  --color-attendance-action: #4b59c7;
-  --color-leave-card: #e3f9fb;
-  --color-leave-action: #007c89;
-  --color-salary-card: #fff0dd;
-  --color-salary-action: #a94b00;
-  --color-people-card: #ffe5ef;
-  --color-people-action: #ae275b;
-  --color-approvals-card: #d8f6f0;
-  --color-approvals-action: #007768;
-  --color-documents-card: #e8f4fb;
-  --color-documents-action: #1d5f8a;
-  --color-workspace-card: #ede7f6;
-  --color-workspace-action: #5b3e9e;
+  /* Icon tiles: one warm family, so a page of rows stays calm. */
+  --color-attendance-card: #fbe7e1;
+  --color-attendance-action: #b3261e;
+  --color-leave-card: #f9ecd0;
+  --color-leave-action: #855411;
+  --color-salary-card: #fbe6d2;
+  --color-salary-action: #9a4313;
+  --color-people-card: #f8e0dc;
+  --color-people-action: #9b2335;
+  --color-approvals-card: #f4e8d6;
+  --color-approvals-action: #7d4a22;
+  --color-documents-card: #f3eae0;
+  --color-documents-action: #6d4a3a;
+  --color-workspace-card: #f3e3da;
+  --color-workspace-action: #83392a;
 
-  --color-error: #b42318;
-  --color-error-soft: #fdecea;
-  --color-warning: #8a5700;
-  --color-warning-soft: #fff4d6;
-  --color-success: #287a35;
-  --color-success-soft: #e6f4e8;
-  --color-exception-strip: #fdedee;
-  --color-shift-badge: #ffe0b8;
-  --color-holiday-card: #f7edfa;
-  --color-holiday-text: #7b2c8f;
+  --color-error: #a8122a;
+  --color-error-soft: #fce8e5;
+  --color-warning: #80510a;
+  --color-warning-soft: #fdf0cd;
+  --color-success: #2a6a47;
+  --color-success-soft: #e6f1e5;
+  --color-info: #2d5481;
+  --color-info-soft: #e8eef5;
+  --color-exception-strip: #fce8e5;
+  --color-shift-badge: #fbe6d2;
+  --color-holiday-card: #fbe9dc;
+  --color-holiday-text: #7a3467;
 
-  /* AppSpacing (4/8/12/16/24/32) maps to Tailwind's default 1/2/3/4/6/8 scale. */
   --spacing-page: 16px;
   --spacing-card: 20px;
-  --spacing-icon-tile: 52px;
-  --radius-card: 20px;
-  --radius-row: 16px;
-  --radius-button: 14px;
-  --radius-input: 12px;
+  --spacing-icon-tile: 48px;
+  --radius-card: 18px;
+  --radius-row: 14px;
+  --radius-button: 11px;
+  --radius-input: 11px;
 
-  /* TextTheme */
+  --shadow-card: 0 1px 2px rgb(74 36 20 / 0.04), 0 6px 20px -12px rgb(74 36 20 / 0.12);
+  --shadow-lift: 0 2px 4px rgb(74 36 20 / 0.05), 0 14px 30px -14px rgb(74 36 20 / 0.22);
+
   --text-headline-md: 26px;
   --text-headline-sm: 24px;
   --text-title-lg: 22px;
@@ -56,45 +66,160 @@
   --text-body-lg: 16px;
   --text-body-md: 14px;
   --text-body-sm: 13px;
+
+  --ease-soft: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 :root {
-  color-scheme: light; /* dark mode deferred, as in the Android app */
+  color-scheme: light;
 }
 
 html {
   -webkit-text-size-adjust: 100%;
-  -webkit-tap-highlight-color: transparent; /* NoSplash: no grey press overlay */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   background: var(--color-background);
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: 16px;
-  line-height: 1.4;
+  font-size: 15px;
+  line-height: 1.45;
   min-height: 100dvh;
+  font-synthesis: none;
 }
+
+@layer base {
+  button,
+  a,
+  summary,
+  select {
+    touch-action: manipulation;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--color-primary) 70%, white);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: #f5c9bd;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-primary);
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@layer components {
+  /* Serif page headings, as in the Star Groups design. */
+  .display {
+    font-family: var(--font-display);
+    font-weight: 500;
+    letter-spacing: -0.03em;
+    word-spacing: 0.06em;
+    line-height: 1.12;
+    overflow-wrap: anywhere;
+  }
+  .panel {
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+  }
+  /* Buttons, rows and tiles give way slightly under the finger. */
+  .press {
+    transition:
+      transform 160ms var(--ease-soft),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      box-shadow 200ms ease;
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
+/* Pages keep their own column widths; from tablets up they line up under the
+   page title inside one centred frame. */
+.page {
+  max-width: 1240px;
+  margin-inline: auto;
+}
+@media (min-width: 768px) {
+  .page { padding-inline: 16px; }
+  .page > .mx-auto,
+  .page > div > .mx-auto,
+  .page [role="tabpanel"] .mx-auto { margin-inline: 0; }
+}
+/* A screen shown inside a tab is already inset by the page around it. */
+.page [role="tabpanel"] .p-page,
+.page [role="tabpanel"] .px-page { padding-inline: 0; }
+
+@media (hover: hover) and (pointer: fine) {
+  a.lift:hover,
+  button.lift:hover {
+    border-color: var(--color-rim);
+    box-shadow: var(--shadow-lift);
+  }
+}
+
+/* ── Photos ─────────────────────────────────────────────────────────────── */
+.scene {
+  background-size: cover;
+  background-position: center;
+}
+.scene-valley { background-image: url(/scenes/valley.webp); background-position: 31% 40%; }
+.scene-studio { background-image: url(/scenes/studio.webp); }
+.scene-spaces { background-image: url(/scenes/spaces.webp); background-position: 40% center; }
+.scene-day { background-image: url(/scenes/day.webp); background-position: 100% 60%; }
+@media (max-width: 900px) {
+  .scene-valley { background-image: url(/scenes/valley-small.webp); }
+  .scene-studio { background-image: url(/scenes/studio-small.webp); }
+  .scene-spaces { background-image: url(/scenes/spaces-small.webp); }
+}
+@media (max-width: 767px) {
+  .scene-day { background-image: url(/scenes/day-small.webp); }
+}
+
+/* ── Motion ─────────────────────────────────────────────────────────────── */
+@keyframes breeze {
+  to { transform: scale(1.045) translateX(1%); }
+}
+@keyframes appear {
+  from { opacity: 0.35; }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes slide-in {
+  from { transform: translateX(100%); }
+}
+@keyframes ring {
+  from { stroke-dasharray: 0 100; }
+}
+.scene-moving { animation: breeze 22s ease-in-out infinite alternate; }
+.appear { animation: appear 0.45s ease; }
+.rise { animation: rise 0.32s var(--ease-soft) backwards; }
+.slide-in { animation: slide-in 0.26s var(--ease-soft); }
+.ring-draw { animation: ring 0.7s var(--ease-soft); }
 
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+  .scene-moving { animation: none; }
 }
 
-/* jelly_nav_bar.dart: the pill squishes as it lands on a new tab. */
-@keyframes jelly {
-  0% { transform: scaleX(0.6) scaleY(1.2); }
-  55% { transform: scaleX(1.12) scaleY(0.9); }
-  100% { transform: scaleX(1) scaleY(1); }
-}
-.jelly-pill {
-  animation: jelly 380ms cubic-bezier(0.22, 1, 0.36, 1);
-  transition: left 380ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .jelly-pill { animation: none; transition: none; }
+@media print {
+  body { background: #fff; }
 }

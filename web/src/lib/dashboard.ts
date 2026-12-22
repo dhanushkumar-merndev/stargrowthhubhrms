@@ -1,7 +1,4 @@
-// Home dashboard: the data shape of get_dashboard and the fixed shortcut
-// catalogue shared by the sidebar and dashboard.
-
-import type { Caps } from "./roles";
+// Home dashboard: the data shape of get_dashboard and small number helpers.
 
 export interface DayPeople {
   total: number;
@@ -33,37 +30,6 @@ export interface Dashboard {
         week: { date: string; punched_in: number; outdoor: number; on_leave: number }[];
       })
     | null;
-}
-
-export interface Shortcut {
-  href: string;
-  label: string;
-  art: string;
-}
-
-const EVERYONE: Shortcut[] = [
-  { href: "/attendance/today", label: "Punch in / out", art: "tile_fix_punch" },
-  { href: "/leave/apply", label: "Apply leave", art: "tile_apply_leave" },
-  { href: "/tasks", label: "Tasks", art: "task_alt" },
-  { href: "/work", label: "Daily report", art: "edit_note" },
-  { href: "/attendance", label: "My attendance", art: "tile_my_attendance" },
-  { href: "/requests", label: "My requests", art: "tile_my_requests" },
-  { href: "/salary", label: "My salary", art: "receipt_long" },
-  { href: "/holidays", label: "Holidays", art: "holiday_calendar" },
-];
-
-const HR: Shortcut[] = [
-  { href: "/approvals", label: "Request center", art: "tile_review_requests" },
-  { href: "/attendance/fixes", label: "Punch fixes", art: "fact_check" },
-  { href: "/employees", label: "Employees", art: "groups" },
-  { href: "/devices", label: "Machines", art: "fingerprint" },
-  { href: "/work?tab=team", label: "Team reports", art: "insights" },
-  { href: "/attendance/outdoor", label: "Outdoor approvals", art: "location" },
-];
-
-/** Stable for each role; visiting a page never changes its position or visibility. */
-export function shortcutsFor(c: Pick<Caps, "isHrOrAdmin">): Shortcut[] {
-  return c.isHrOrAdmin ? [...EVERYONE.slice(0, 4), ...HR, ...EVERYONE.slice(4)] : EVERYONE;
 }
 
 export const pct = (part: number, total: number) => (total > 0 ? Math.round((part / total) * 100) : 0);

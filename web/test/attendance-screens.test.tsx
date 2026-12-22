@@ -325,7 +325,7 @@ describe("Attendance day", () => {
     wrap(<AttendanceDay date="2026-11-13" />);
     expect(await screen.findByText("Check-in · 10:20 AM")).toBeInTheDocument();
     expect(screen.getByText("12 m away")).toBeInTheDocument();
-    expect(screen.getByText(/approved by HR H/)).toBeInTheDocument();
+    expect(screen.queryByText(/HR H/)).not.toBeInTheDocument();
     expect(screen.getByText("Late by")).toBeInTheDocument();
     expect(screen.getByText("Corrected")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Request a correction/ })).toHaveAttribute("href", "/corrections/new?date=2026-11-13");
@@ -366,6 +366,8 @@ describe("Correction form", () => {
         const path = url.replace(/^\/api\/v1/, "");
         calls.push({ path, body: JSON.parse(init.body as string), init });
         if (path === "/rpc/get_session_context") return new Response(JSON.stringify(ok(ctx("employee"))[1]));
+        // The header's unread count is not part of the retry under test.
+        if (path === "/rpc/list_notifications") return new Response(JSON.stringify(ok({ unread: 0, rows: [] })[1]));
         attempt += 1;
         if (attempt === 1) throw new TypeError("network down");
         return new Response(JSON.stringify(ok({ id: "req1" })[1]));

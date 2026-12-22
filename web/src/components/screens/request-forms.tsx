@@ -59,7 +59,7 @@ function ReasonField({ value, onChange, error }: { value: string; onChange: (v: 
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? "reason-err" : undefined}
-        className={`w-full rounded-input border bg-surface px-4 py-3 text-body-lg outline-none focus:outline-[1.6px] focus:outline-primary ${error ? "border-error" : "border-border"}`}
+        className={`w-full rounded-input border bg-white px-4 py-3 text-body-lg outline-none focus:outline-[1.6px] focus:outline-primary ${error ? "border-error" : "border-rim"}`}
       />
       {error && (
         <p id="reason-err" className="mt-1 text-body-sm text-error">

@@ -41,6 +41,7 @@ import { useSession } from "@/lib/session";
 import { usePageState, useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
 import { Avatar, FileViewer } from "../files";
+import { Glyph } from "../glyphs";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 import { withReauth } from "../reauth";
 import { SignInShare } from "../sign-in-share";
@@ -50,6 +51,8 @@ import { type DocItem, DocumentList, RemoveSheet, RenameSheet, SalaryCard, Uploa
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const PAGE = 25;
+/** Directory rows: a line of details on phones, columns on wide screens. */
+const DIRECTORY = "flex items-center gap-3 lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.2fr)_minmax(0,1fr)_190px] lg:gap-5";
 
 
 
@@ -90,17 +93,18 @@ export function EmployeesList({ initial = {} }: { initial?: { q?: string; status
   return (
     <>
       <PageTitle
-        title="Employees"
+        title="People"
         back="/workspace"
         action={
           c.canProvision ? (
-            <Link href="/employees/new" className="font-semibold text-primary">
-              Add
+            <Link href="/employees/new" className="press inline-flex min-h-11 items-center gap-1.5 rounded-button bg-primary px-4 text-[15px] font-semibold text-white hover:bg-primary-deep">
+              <Glyph name="add" size={20} />
+              Add employee
             </Link>
           ) : undefined
         }
       />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-3 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-3 p-page">
         <TextField label="Search" type="search" placeholder="Name, ID or email" value={search} onChange={(e) => setSearch(e.target.value)} />
         <PillTabs
           label="Status"
@@ -133,19 +137,38 @@ export function EmployeesList({ initial = {} }: { initial?: { q?: string; status
           <EmptyState art="groups" title={q ? `Nobody matches “${q}”` : EMPTY_EMPLOYEES[status]} />
         ) : (
           <>
-            <ul className="flex flex-col gap-2">
+            <div className="panel overflow-hidden">
+            <div aria-hidden className={cx(DIRECTORY, "border-b border-border bg-sunken/60 px-5 py-2.5 text-body-sm font-medium text-text-secondary max-lg:hidden")}>
+              <span>Employee</span>
+              <span>Role and department</span>
+              <span>Team</span>
+              <span>Access</span>
+            </div>
+            <ul aria-label="Employee directory" className="divide-y divide-border">
               {list.data.rows.map((r) => {
                 const st = employeeStatus(r.status);
                 return (
                   <li key={r.id}>
-                    <Link href={`/employees/${r.id}`} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card hover:bg-background">
-                      <Avatar name={r.name} versionId={r.avatar_file_version_id} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-semibold">{r.name}</p>
-                        <p className="truncate text-body-md text-text-secondary">{[r.code, r.designation, r.team?.name].filter(Boolean).join(" · ")}</p>
+                    <Link href={`/employees/${r.id}`} className={cx(DIRECTORY, "press px-4 py-3 hover:bg-background sm:px-5")}>
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <Avatar name={r.name} versionId={r.avatar_file_version_id} />
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold">{r.name}</p>
+                          <p className="truncate text-body-md text-text-secondary">
+                            {r.code}
+                            <span className="lg:hidden">{[null, r.designation, r.team?.name].filter((x) => x !== undefined && x !== "").join(" · ")}</span>
+                          </p>
+                        </div>
                       </div>
-                      <div className="flex flex-col items-end gap-1">
-                        {r.role !== "employee" && <StatusChip label={roleLabel(r.role)} tone="info" />}
+                      <div className="min-w-0 text-body-md max-lg:hidden">
+                        <p className="truncate">{r.designation ?? "—"}</p>
+                        <p className="truncate text-body-sm text-text-secondary">{r.department?.name}</p>
+                      </div>
+                      <p className="truncate text-body-md max-lg:hidden">{r.team?.name ?? "—"}</p>
+                      <div className="flex flex-col items-end gap-1 lg:flex-row lg:items-center">
+                        <span className={r.role === "employee" ? "max-lg:hidden" : undefined}>
+                          <StatusChip label={roleLabel(r.role)} tone={r.role === "employee" ? "neutral" : "info"} />
+                        </span>
                         {r.setup_pending && r.status !== "inactive" ? <StatusChip label="Setup pending" tone="warning" /> : r.status !== "active" && <StatusChip label={st.label} tone={st.tone} />}
                       </div>
                     </Link>
@@ -153,6 +176,7 @@ export function EmployeesList({ initial = {} }: { initial?: { q?: string; status
                 );
               })}
             </ul>
+            </div>
             {total > PAGE && (
               <div className="flex items-center justify-between">
                 <Button variant="outlined" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
@@ -258,7 +282,7 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
     return (
       <>
         <PageTitle title="Employee added" back="/employees" />
-        <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+        <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
           <Banner tone="success">{done.code} can now sign in.</Banner>
           {warn && <Banner tone="warning">{warn}</Banner>}
           {done.password ? <TempPassword code={done.code} name={f.full_name.trim()} password={done.password} /> : <Banner tone="info">This account already existed. Reset the password from the employee page if needed.</Banner>}
@@ -418,7 +442,7 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
   return (
     <>
       <PageTitle title={e.name} back="/employees" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         {notice && <Banner tone="success">{notice}</Banner>}
         <SectionCard>
           <div className="flex items-center gap-4">
@@ -438,7 +462,7 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
         </SectionCard>
         <PillTabs label="Sections" tabs={tabs} value={tab} onChange={setTab} />
 
-        {tab === "attendance" && <EmployeeMonth employeeId={e.id} today={today} canSeePay={e.can_manage_payroll} />}
+        {tab === "attendance" && <EmployeeMonth employeeId={e.id} today={today} canSeePay={e.can_manage_payroll} own={self} />}
 
         {tab === "details" && (
           <>

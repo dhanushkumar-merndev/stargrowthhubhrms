@@ -51,7 +51,7 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
   return (
     <>
       <PageTitle title="My profile" back="/action" action={settingsLink} />
-      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
+      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-none">
         {notice && <Banner tone="success">{notice}</Banner>}
         <SectionCard>
           <div className="flex items-center gap-4">
@@ -366,7 +366,7 @@ function DirectoryList({ initial }: { initial: { q?: string; team?: string; page
   return (
     <>
       <PageTitle title="People" back="/action" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-3 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-3 p-page">
         <TextField label="Search" type="search" placeholder="Name, ID or designation" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div>
           <label htmlFor="team-filter" className="mb-1.5 block text-body-md font-medium text-text-secondary">
@@ -379,7 +379,7 @@ function DirectoryList({ initial }: { initial: { q?: string; team?: string; page
               setTeam(e.target.value);
               setOffset(0);
             }}
-            className="min-h-12 w-full rounded-input border border-border bg-surface px-4"
+            className="min-h-12 w-full rounded-input border border-rim bg-white px-4"
           >
             <option value="">All teams</option>
             {(structure.data?.teams ?? []).filter((t) => t.active).map((t) => (
@@ -402,7 +402,7 @@ function DirectoryList({ initial }: { initial: { q?: string; team?: string; page
             </p>
             <ul className="flex flex-col gap-2">
               {list.data.rows.map((r) => (
-                <li key={r.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+                <li key={r.id} className="flex items-center gap-3 panel p-4 sm:p-card">
                   <Avatar name={r.name} versionId={r.avatar_file_version_id} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{r.name}</p>

@@ -3,7 +3,6 @@ import {
   type LeaveType,
   balanceAfter,
   daysLabel,
-  holidayArt,
   leaveFormErrors,
   mapLeaveFields,
   normalizeSlots,
@@ -145,12 +144,6 @@ describe("holidays", () => {
   });
   it("orders same-day holidays by name", () => {
     expect(splitHolidays([h("2", "2026-12-01", "published", "Zed"), h("1", "2026-12-01", "published", "Alpha")], TODAY).upcoming.map((x) => x.name)).toEqual(["Alpha", "Zed"]);
-  });
-  it("art is stable, in range and rotates by year", () => {
-    expect(holidayArt(0, 2026)).toBe(holidayArt(0, 2026));
-    for (let i = 0; i < 50; i++) expect(Number(holidayArt(i, 2026).slice(7))).toBeGreaterThanOrEqual(1);
-    expect(new Set(Array.from({ length: 21 }, (_, i) => holidayArt(i, 2026))).size).toBe(21);
-    expect(holidayArt(0, 2026)).not.toBe(holidayArt(0, 2027));
   });
 });
 

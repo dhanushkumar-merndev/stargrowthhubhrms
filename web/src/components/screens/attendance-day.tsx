@@ -31,7 +31,7 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
   return (
     <>
       <PageTitle title={dayLabel(date)} back={employeeId ? undefined : "/attendance"} />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         {!employeeId && <HalfDayNotice date={date} />}
         {q.error ? (
           <ErrorState message={q.error.message} onRetry={() => void q.mutate()} />
@@ -101,7 +101,6 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
                         </p>
                         <p className="text-body-sm text-text-secondary">
                           {a.reason}
-                          {a.approved_by && ` · approved by ${a.approved_by}`}
                         </p>
                       </SectionCard>
                     </li>

@@ -115,8 +115,7 @@ export function HalfDays({ now = new Date() }: { now?: Date }) {
         <form noValidate onSubmit={submit} aria-label="Mark a half day" className="flex flex-col gap-4">
           <h2 className="text-title-md font-semibold">Mark a half day</h2>
           <div>
-            <p className="mb-1.5 text-body-md font-medium text-text-secondary">Employee</p>
-            <EmployeePicker value={person} onChange={setPerson} />
+            <EmployeePicker value={person} onChange={setPerson} excludeId={context?.employee.id} />
             {errors.person && <p className="mt-1 text-body-sm text-error">{errors.person}</p>}
           </div>
           <TextField label="Day" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
@@ -153,7 +152,7 @@ export function HalfDays({ now = new Date() }: { now?: Date }) {
         ) : (
           <ul className="flex flex-col gap-2">
             {list.data.map((h) => (
-              <li key={h.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+              <li key={h.id} className="flex items-center gap-3 panel p-4 sm:p-card">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">
                     {h.employee.name} · {h.employee.code}

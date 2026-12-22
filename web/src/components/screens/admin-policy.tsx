@@ -295,7 +295,7 @@ function HolidayPanel({ year: thisYear, today }: { year: number; today: string }
             ) : (
               <ul className="flex flex-col gap-2">
                 {h.holidays.map((x) => (
-                  <li key={x.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+                  <li key={x.id} className="flex items-center gap-3 panel p-4 sm:p-card">
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{x.name}</p>
                       <p className="text-body-sm text-text-secondary">
@@ -435,7 +435,7 @@ function TypesPanel() {
       <State q={q}>
         <ul className="flex flex-col gap-2">
           {(q.data ?? []).map((t) => (
-            <li key={t.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+            <li key={t.id} className="flex items-center gap-3 panel p-4 sm:p-card">
               <div className="min-w-0 flex-1">
                 <p className="font-semibold">
                   {t.name} <span className="font-normal text-text-secondary">· {t.code}</span>
@@ -598,7 +598,7 @@ export function OutsideWork({ initialKind = "", now = new Date() }: { initialKin
         ) : (
           <ul className="flex flex-col gap-2">
             {rows.map((r) => (
-              <li key={r.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+              <li key={r.id} className="flex items-center gap-3 panel p-4 sm:p-card">
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">
                     {r.employee.name} <span className="font-normal text-text-secondary">· {r.employee.code}</span>
@@ -831,7 +831,7 @@ export function Audit({ now = new Date() }: { now?: Date }) {
               {rows.map((r) => {
                 const lines = changeLines(r.changes);
                 return (
-                  <li key={r.id} className="rounded-card border border-border bg-surface p-card">
+                  <li key={r.id} className="panel p-4 sm:p-card">
                     <button type="button" className="w-full text-left" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                       <div className="flex items-center gap-2">
                         <p className="min-w-0 flex-1 truncate font-semibold">{actionLabel(r.action)}</p>
@@ -926,7 +926,7 @@ export function Jobs() {
       <State q={runs}>
         <ul className="flex flex-col gap-2">
           {(runs.data ?? []).map((j) => (
-            <li key={j.name} className="rounded-card border border-border bg-surface p-card">
+            <li key={j.name} className="panel p-4 sm:p-card">
               <div className="flex items-center gap-2">
                 <p className="min-w-0 flex-1 font-semibold">{JOB_LABEL[j.name] ?? j.name}</p>
                 <StatusChip label={j.last_error ? "Error" : j.runs ? "OK" : "Waiting"} tone={j.last_error ? "error" : j.runs ? "success" : "neutral"} />
@@ -1020,11 +1020,11 @@ function Stat({ label, value, tone, href }: { label: string; value: number | str
     </>
   );
   return href ? (
-    <Link href={href} className="rounded-card border border-border bg-surface p-card hover:bg-background">
+    <Link href={href} className="panel p-4 sm:p-card hover:bg-background">
       {inner}
     </Link>
   ) : (
-    <div className="rounded-card border border-border bg-surface p-card">{inner}</div>
+    <div className="panel p-4 sm:p-card">{inner}</div>
   );
 }
 

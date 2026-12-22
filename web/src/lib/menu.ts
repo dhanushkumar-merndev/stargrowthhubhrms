@@ -78,7 +78,7 @@ export function actionScopes(c: Caps): MenuScope[] {
 
   const hr: ActionItem[] = [];
   const h = (section: string, label: string, subtitle: string, href: string, art: string, tile: string) => hr.push({ section, label, subtitle, href, art, tile });
-  if (c.canReview) h("Approvals", "Request center", "Leave, WFH, late arrivals, outdoor punch-ins and punch fixes in one inbox", "/approvals", "tile_review_requests", teal);
+  if (c.canReview) h("Approvals", "Approvals", "Leave, WFH, late arrivals, outdoor punch-ins and punch fixes in one inbox", "/approvals", "tile_review_requests", teal);
   if (c.isHrOrAdmin) h("Approvals", "Mark a half day", "First half or second half, set by HR", "/approvals?view=halfdays", "schedule", lav);
   if (c.hasWorkspace) h("Team today", "Workspace", "Team status, approvals and hours", "/workspace", "grid_view", lav);
   if (c.hasWorkspace) h("Team today", "Who's in", "Live punches from the machines", "/devices/live", "person_search", lav);
@@ -90,7 +90,7 @@ export function actionScopes(c: Caps): MenuScope[] {
     h("Team today", "Working from home", "Approved work from home days", "/admin/outside-work?kind=wfh", "home", lav);
   }
   if (c.canAnnounce) h("Team today", "Announcement", "Tell everyone something", "/announcements/new", "campaign", teal);
-  if (c.canViewEmployees) h("People", "Employees", "Directory and employee records", "/employees", "groups", pink);
+  if (c.canViewEmployees) h("People", "People", "Directory and employee records", "/employees", "groups", pink);
   if (c.canProvision || c.canManagePayroll) h("People", "Import from Excel", "Add or update many employees at once", "/employees/import", "upload_file", pink);
   if (c.canManageAccess) h("People", "Roles", "Who is Employee, HR or Admin", "/admin/roles", "admin_panel_settings", pink);
   if (c.canMasterData) {

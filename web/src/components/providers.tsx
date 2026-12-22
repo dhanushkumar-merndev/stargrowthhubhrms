@@ -7,6 +7,7 @@ import { SessionProvider } from "@/lib/session";
 import { Gate } from "./gate";
 import { ReauthHost } from "./reauth";
 import { CommandPalette } from "./command-palette";
+import { BrowserPrompts } from "./install-prompt";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {
@@ -28,6 +29,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <Gate>{children}</Gate>
         <ReauthHost />
         <CommandPalette />
+        <BrowserPrompts />
       </SessionProvider>
     </SWRConfig>
   );

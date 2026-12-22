@@ -164,13 +164,6 @@ export function splitHolidays(list: Holiday[], today: string): { upcoming: Holid
   return { upcoming: pub.filter((h) => h.date >= today), past: pub.filter((h) => h.date < today) };
 }
 
-/** Stable illustration for a holiday (holidayIllustrationNumber). */
-const HOLIDAY_ART = [12, 3, 18, 7, 15, 1, 20, 9, 5, 14, 2, 17, 11, 21, 6, 16, 4, 13, 8, 19, 10];
-export function holidayArt(index: number, year: number): string {
-  const n = HOLIDAY_ART[(index + (year % HOLIDAY_ART.length)) % HOLIDAY_ART.length];
-  return `holiday${n}`;
-}
-
 /** Share of the allocation used (0..1) for a balance bar; 0 when nothing is allocated. */
 export function usedShare(b: Pick<Balance, "allocated_units" | "used_units" | "reserved_units">): number {
   if (b.allocated_units <= 0) return 0;

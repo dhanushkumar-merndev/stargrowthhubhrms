@@ -1,8 +1,14 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import { dropPrefetched } from "@/lib/prefetch";
 
-afterEach(() => cleanup());
+// Each test starts like a browser that has never opened the app.
+afterEach(() => {
+  cleanup();
+  dropPrefetched();
+  window.localStorage.clear();
+});
 
 // next/navigation is mocked per test through these handles.
 export const nav = { path: "/home", replace: vi.fn(), push: vi.fn(), back: vi.fn() };

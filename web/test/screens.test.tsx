@@ -7,11 +7,12 @@ import LoginPage from "@/app/login/page";
 import { Gate } from "@/components/gate";
 import { NavBar } from "@/components/nav-bar";
 import { Action } from "@/components/screens/action";
-import { Home, dayPhase, firstName, orgClock } from "@/components/screens/home";
+import { Home, firstName, greetingFor, orgClock } from "@/components/screens/home";
 import { LoginForm } from "@/components/screens/login-form";
 import { PasswordForm } from "@/components/screens/password-form";
 import { PolicyAcknowledgement } from "@/components/screens/policy-acknowledgement";
 import { Settings, deviceName } from "@/components/screens/settings";
+import { AppShell } from "@/components/shell";
 import { PageTitle } from "@/components/ui";
 import { trackBackNavigation } from "@/lib/back-navigation";
 import { SessionProvider } from "@/lib/session";
@@ -332,10 +333,10 @@ describe("PasswordForm", () => {
 });
 
 describe("tabs", () => {
-  it("nav bar has Home and Actions only, and marks the current tab", () => {
+  it("the bottom bar has four links, marks the current one and counts reviews", () => {
     nav.path = "/action";
-    render(<NavBar />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Actions"]);
+    render(<NavBar caps={{ canReview: true }} reviews={3} />);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Attendance", "Approvals3", "Actions"]);
     expect(screen.getByRole("link", { name: "Actions" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
   });
@@ -378,7 +379,7 @@ describe("tabs", () => {
     const tabs = await screen.findAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["User", "HR"]);
     await userEvent.click(tabs[1]);
-    expect(screen.getByRole("link", { name: /Request center/ })).toHaveAttribute("href", "/approvals");
+    expect(screen.getByRole("link", { name: /Approvals/ })).toHaveAttribute("href", "/approvals");
     expect(screen.queryByRole("link", { name: /Organization/ })).toBeNull();
   });
 
@@ -394,27 +395,26 @@ describe("tabs", () => {
     expect(await screen.findByText("2 waiting for approval")).toBeInTheDocument();
     await userEvent.click((await screen.findAllByRole("tab"))[1]);
     expect(await screen.findByText("4 waiting for your decision")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Request center/ })).toHaveTextContent("4");
+    expect(screen.getByRole("link", { name: /Approvals/ })).toHaveTextContent("4");
   });
 
   it("Home greets by first name and shows the office clock", async () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
     wrap(<Home now={new Date("2026-11-14T03:30:00Z")} />);
-    expect(await screen.findByRole("heading", { name: "Hello Asha 👋" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Asha Rao, profile photo" })).toHaveTextContent("AR");
-    expect(within(screen.getByRole("region", { name: "Today" })).getByRole("img", { name: "Office time 9:00 AM, morning" })).toBeInTheDocument();
-    const quick = screen.getByRole("region", { name: "Quick actions" });
-    expect(within(quick).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/leave?tab=apply", "/attendance/today", "/attendance", "/requests"]);
+    expect(await screen.findByRole("heading", { name: "Good morning, Asha" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Today" })).getByRole("img", { name: "Office time 09:00 AM" })).toBeInTheDocument();
+    const quick = screen.getByRole("navigation", { name: "Quick actions" });
+    expect(within(quick).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/leave?tab=apply", "/requests", "/salary", "/work"]);
   });
 });
 
 describe("greeting / names", () => {
   it.each([
-    [0, "night"], [5 * 60 + 59, "night"], [6 * 60, "morning"], [11 * 60 + 59, "morning"],
-    [12 * 60, "afternoon"], [16 * 60 + 59, "afternoon"], [17 * 60, "sunset"], [19 * 60 + 29, "sunset"], [19 * 60 + 30, "night"],
-  ])("%i min -> %s", (m, phase) => expect(dayPhase(m)).toBe(phase));
+    [0, "Good morning"], [11 * 60 + 59, "Good morning"], [12 * 60, "Good afternoon"],
+    [16 * 60 + 59, "Good afternoon"], [17 * 60, "Good evening"], [23 * 60 + 59, "Good evening"],
+  ])("%i min -> %s", (m, text) => expect(greetingFor(m)).toBe(text));
   it("the clock is in the office time zone", () => {
-    expect(orgClock(new Date("2026-11-16T16:37:00Z"), "Asia/Kolkata")).toEqual({ time: "10:07", period: "PM", minutes: 22 * 60 + 7, weekday: "Monday", date: "16 November 2026" });
+    expect(orgClock(new Date("2026-11-16T16:37:00Z"), "Asia/Kolkata")).toEqual({ time: "10:07", seconds: "00", period: "PM", minutes: 22 * 60 + 7, weekday: "Monday", date: "16 November 2026" });
     expect(orgClock(new Date("2026-11-16T18:35:00Z"), "Asia/Kolkata").minutes).toBe(5);
   });
   it("first name handles spaces and empties", () => {
@@ -475,4 +475,30 @@ describe("Settings: your devices", () => {
     ["Mozilla/5.0 (Linux; Android 14; SM) SamsungBrowser/27 Chrome/130", "Samsung Internet on Android"],
     ["curl/8", "Unknown device"],
   ])("deviceName(%j) = %s", (ua, name) => expect(deviceName(ua)).toBe(name));
+});
+
+describe("Shared header", () => {
+  it("every screen title has the notifications bell (with unread count) and the profile button", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/list_notifications": () => ok({ unread: 3, rows: [] }) });
+    wrap(
+      <AppShell>
+        <PageTitle title="Leave" back="/home" />
+      </AppShell>,
+    );
+    expect(await screen.findByRole("link", { name: "Notifications, 3 unread" })).toHaveAttribute("href", "/notifications");
+    expect(screen.getByRole("link", { name: "My profile" })).toHaveAttribute("href", "/profile");
+  });
+
+  it("is hidden while a new password is required", async () => {
+    nav.path = "/password-change";
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee", { must_change_password: true })), "/rpc/list_notifications": () => ok({ unread: 3, rows: [] }) });
+    wrap(
+      <AppShell>
+        <PageTitle title="Set a new password" />
+      </AppShell>,
+    );
+    expect(await screen.findByText("Set a new password")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("link", { name: /Notifications/ })).not.toBeInTheDocument());
+    expect(screen.queryByRole("link", { name: "My profile" })).not.toBeInTheDocument();
+  });
 });

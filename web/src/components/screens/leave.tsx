@@ -18,7 +18,6 @@ import {
   SLOT_LABEL,
   balanceAfter,
   daysLabel,
-  holidayArt,
   leaveFormErrors,
   mapLeaveFields,
   normalizeSlots,
@@ -59,7 +58,7 @@ export function LeaveBalances({ embedded = false }: { embedded?: boolean } = {})
   return (
     <>
       {!embedded && <PageTitle title="Leave" back="/action" />}
-      <div className="mx-auto flex max-w-xl flex-col gap-3 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-5xl">
+      <div className="mx-auto flex max-w-xl flex-col gap-3 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-none">
         {shown != null && (
           <div className="flex items-center">
             <button type="button" onClick={() => setYear(shown - 1)} aria-label="Previous leave year" className="grid size-12 place-items-center rounded-full">
@@ -150,7 +149,7 @@ export function LeaveBalances({ embedded = false }: { embedded?: boolean } = {})
       </div>
       <Link
         href="/leave/apply"
-        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-4 z-20 inline-flex h-14 items-center gap-2 rounded-2xl bg-leave-card px-4 text-[15px] font-semibold text-text shadow-[0_3px_8px_rgba(38,51,66,0.18)] md:bottom-6"
+        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-4 z-20 inline-flex h-14 items-center gap-2 rounded-2xl bg-primary px-4 text-[15px] font-semibold text-white shadow-lift press md:bottom-6"
       >
         <Glyph name="add" />
         Apply leave
@@ -307,7 +306,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
   return (
     <>
       {!embedded && <PageTitle title={title} back={editId ? `/requests/${editId}` : "/action"} />}
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl flex-col gap-4 p-page">
         {done ? (
           <SectionCard className="bg-success-soft">
             <div role="status">
@@ -359,7 +358,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
                 value={typeId}
                 onChange={(e) => setTypeId(e.target.value)}
                 aria-invalid={errors.leave_type_id ? true : undefined}
-                className={cx("min-h-[52px] w-full rounded-input border bg-surface px-4 text-body-lg", errors.leave_type_id ? "border-error" : "border-border")}
+                className={cx("min-h-[52px] w-full rounded-input border bg-white px-3.5 text-body-lg", errors.leave_type_id ? "border-error" : "border-rim")}
               >
                 <option value="">Choose…</option>
                 {types.data.map((t) => {
@@ -399,7 +398,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
               ))}
             <TextArea label="Reason" value={reason} onChange={setReason} error={errors.reason} />
             {kept && !file ? (
-              <div className="flex items-center justify-between rounded-input border border-border bg-surface px-4 py-3">
+              <div className="flex items-center justify-between rounded-input border border-rim bg-white px-4 py-3">
                 <span className="text-body-md">Supporting document attached</span>
                 <Button variant="text" type="button" onClick={() => setKept(null)}>
                   Replace
@@ -478,17 +477,18 @@ export function HolidayCalendar({ initialYear, now = new Date(), embedded = fals
   const [year, setYear] = useState(initialYear ?? Number(today.slice(0, 4)));
   const data = useRpc<HolidayYear>("list_holidays", { p_year: year });
   const split = data.data ? splitHolidays(data.data.holidays, today) : null;
-  const all = split ? [...split.upcoming, ...split.past].sort((a, b) => a.date.localeCompare(b.date)) : [];
-  const index = new Map(all.map((h, i) => [h.id, i]));
 
-  const list = (title: string, items: typeof all) =>
+  const list = (title: string, items: HolidayYear["holidays"]) =>
     items.length > 0 && (
       <section aria-label={title} className="flex flex-col gap-2">
         <h2 className="text-title-md font-semibold">{title}</h2>
         <ul className="flex flex-col gap-2">
           {items.map((h) => (
-            <li key={h.id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-3">
-              <Art name={holidayArt(index.get(h.id) ?? 0, year)} size={56} big />
+            <li key={h.id} className="flex items-center gap-3 panel p-3">
+              <span aria-hidden className="grid min-h-[52px] min-w-[48px] shrink-0 place-content-center rounded-xl border border-[#f3dccb] bg-salary-card text-center text-[11px] font-semibold uppercase leading-tight text-salary-action">
+                <b className="block text-[19px] font-bold text-text">{Number(h.date.slice(8, 10))}</b>
+                {new Date(`${h.date}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}
+              </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{h.name}</p>
                 <p className="text-body-md text-text-secondary">
@@ -506,7 +506,7 @@ export function HolidayCalendar({ initialYear, now = new Date(), embedded = fals
   return (
     <>
       {!embedded && <PageTitle title="Holiday calendar" back="/action" />}
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         <div className="flex items-center justify-between">
           <Button variant="text" onClick={() => setYear(year - 1)} aria-label="Previous year">
             ‹ {year - 1}
@@ -536,7 +536,7 @@ export function HolidayCalendar({ initialYear, now = new Date(), embedded = fals
                 </Link>
               )}
             </SectionCard>
-            {all.length === 0 ? (
+            {split.upcoming.length + split.past.length === 0 ? (
               <EmptyState art="celebration" title="No holidays published for this year" />
             ) : (
               <>

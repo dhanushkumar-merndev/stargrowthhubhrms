@@ -2,12 +2,13 @@
 
 // Birthdays and work anniversaries: a Home card and the privacy choices.
 
+import Link from "next/link";
 import { useState } from "react";
 import { rpc } from "@/lib/api";
 import { dayLabel } from "@/lib/attendance";
 import { useRpc } from "@/lib/use-rpc";
 import { Toggle, useAction } from "../forms";
-import { Art, Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard, SectionHeader } from "../ui";
+import { Art, Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard } from "../ui";
 
 export interface Celebration {
   employee_id: string;
@@ -39,15 +40,22 @@ export function CelebrationsCard() {
   const rows = q.data?.rows ?? [];
   if (!q.data || rows.length === 0) return null;
   return (
-    <section aria-label="Celebrations" className="flex flex-col gap-2">
-      <SectionHeader title="Celebrations" href="/settings/celebrations" moreLabel="Privacy" />
-      <SectionCard>
+    <section aria-label="Celebrations" className="panel min-w-0 p-4 sm:p-card">
+      <div className="mb-3 flex min-h-9 items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2.5 text-[18px] font-semibold tracking-[-0.03em]">
+          <Art name="celebration" size={21} />
+          Celebrations
+        </h2>
+        <Link href="/settings/celebrations" className="flex min-h-10 items-center text-body-md font-medium text-primary">
+          Privacy
+        </Link>
+      </div>
         <ul className="flex flex-col gap-3">
           {rows.slice(0, 6).map((c) => {
             const t = celebrationText(c, q.data!.today);
             return (
               <li key={`${c.kind}:${c.employee_id}`} className="flex items-center gap-3">
-                <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-leave-card">
+                <span aria-hidden className="grid size-[42px] shrink-0 place-items-center rounded-full bg-leave-card">
                   <Art name={c.kind === "birthday" ? "celebration" : "badge"} size={22} />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -59,7 +67,6 @@ export function CelebrationsCard() {
           })}
         </ul>
         {rows.length > 6 && <p className="mt-3 text-body-sm text-text-secondary">and {rows.length - 6} more this week</p>}
-      </SectionCard>
     </section>
   );
 }
@@ -76,7 +83,7 @@ export function CelebrationSettings() {
   return (
     <>
       <PageTitle title="Birthday and anniversary" back="/settings" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         {q.error ? <ErrorState message="Could not load your choices." onRetry={() => void q.mutate()} /> : !q.data ? <LoadingState /> : <PrefsForm key={JSON.stringify(q.data)} prefs={q.data} saved={saved} onSaved={async () => { void q.mutate(); setSaved(true); }} onEdit={() => setSaved(false)} />}
       </div>
     </>

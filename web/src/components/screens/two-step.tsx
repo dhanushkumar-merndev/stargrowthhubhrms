@@ -8,7 +8,7 @@ import { useState } from "react";
 import { post } from "@/lib/api";
 import { useRpc } from "@/lib/use-rpc";
 import { useAction } from "../forms";
-import { Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard, TextField } from "../ui";
+import { Art, Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard, TextField } from "../ui";
 
 interface Status {
   enabled: boolean;
@@ -240,8 +240,10 @@ export function TwoStepNudge() {
   const q = useRpc<Status>("get_two_step_status", {});
   if (!q.data || q.data.enabled || !q.data.recommended) return null;
   return (
-    <Link href="/settings/two-step" className="block">
-      <Banner tone="warning">Protect your account: turn on two-step sign-in. Tap to set it up (2 minutes).</Banner>
+    <Link href="/settings/two-step" className="press flex min-h-12 items-center gap-3 rounded-row border border-[#f0dcae] bg-warning-soft px-4 py-2.5 text-body-md">
+      <Art name="shield_check" size={20} className="text-warning" />
+      <span className="flex-1 font-medium">Protect your account: turn on two-step sign-in.</span>
+      <span className="font-semibold text-primary">Set up</span>
     </Link>
   );
 }

@@ -208,7 +208,36 @@ fn args_object(args: &Value) -> ApiResult<&Map<String, Value>> {
     }
 }
 
-/// Browser-facing call (role `authenticated`).
+/// A checked browser call: SQL from catalog names, and its arguments.
+#[derive(Debug)]
+pub struct Prepared {
+    sql: String,
+    arg: Value,
+}
+
+pub fn prepare_public(catalog: &Catalog, name: &str, args: &Value) -> ApiResult<Prepared> {
+    let sigs = catalog.public.get(name).ok_or_else(ApiError::not_found)?;
+    let obj = args_object(args)?;
+    let keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
+    let sig = resolve(sigs, &keys)?;
+    Ok(Prepared {
+        sql: build_sql(sig, &keys),
+        arg: Value::Object(obj.clone()),
+    })
+}
+
+/// Browser-facing call that also checks the session cookie, in one round trip.
+/// `None` = not signed in.
+pub async fn call_as_session(
+    pool: &PgPool,
+    token_hash: &[u8; 32],
+    call: Prepared,
+    request_id: Uuid,
+) -> ApiResult<Option<Value>> {
+    db::query_as_session(pool, token_hash, request_id, &call.sql, call.arg).await
+}
+
+/// Browser-facing call (role `authenticated`) for an already checked session.
 pub async fn call_public(
     pool: &PgPool,
     catalog: &Catalog,
@@ -217,13 +246,8 @@ pub async fn call_public(
     args: Value,
     request_id: Uuid,
 ) -> ApiResult<Value> {
-    let sigs = catalog.public.get(name).ok_or_else(ApiError::not_found)?;
-    let obj = args_object(&args)?;
-    let keys: BTreeSet<&str> = obj.keys().map(String::as_str).collect();
-    let sig = resolve(sigs, &keys)?;
-    let sql = build_sql(sig, &keys);
-    let arg = Value::Object(obj.clone());
-    db::query_json(pool, Caller::User(claims), request_id, &sql, arg)
+    let call = prepare_public(catalog, name, &args)?;
+    db::query_json(pool, Caller::User(claims), request_id, &call.sql, call.arg)
         .await
         .map_err(|e| e.with_request_id(Some(request_id.to_string())))
 }
@@ -372,6 +396,28 @@ mod tests {
                 .args
                 .len(),
             2
+        );
+    }
+
+    #[test]
+    fn prepare_only_accepts_public_functions() {
+        let mut cat = Catalog::default();
+        cat.public.insert(
+            "get_x".into(),
+            vec![sig("get_x", &[("p_a", "uuid", false)], false, false)],
+        );
+        cat.internal.insert(
+            "internal_x".into(),
+            vec![sig("internal_x", &[], false, false)],
+        );
+        let args = serde_json::json!({ "p_a": "v" });
+        let ok = prepare_public(&cat, "get_x", &args).unwrap();
+        assert!(ok.sql.contains(r#"public."get_x""#) && ok.arg == args);
+        assert_eq!(
+            prepare_public(&cat, "internal_x", &Value::Null)
+                .unwrap_err()
+                .code,
+            "NOT_FOUND"
         );
     }
 

@@ -11,14 +11,15 @@ import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { attendanceFileName, attendanceRows, buildXlsx } from "@/lib/xlsx";
 import { Glyph } from "../glyphs";
+import { CalendarDays } from "./month-calendar";
 import { Art, EmptyState, ErrorState, LoadingState, PageTitle, cx, type Tone } from "../ui";
 
 const TONE: Record<Tone, { bg: string; fg: string; border: string }> = {
   success: { bg: "bg-success-soft", fg: "text-success", border: "border-success" },
   warning: { bg: "bg-warning-soft", fg: "text-warning", border: "border-warning" },
   error: { bg: "bg-error-soft", fg: "text-error", border: "border-error" },
-  info: { bg: "bg-attendance-card", fg: "text-primary", border: "border-primary" },
-  neutral: { bg: "bg-[#eff1f4]", fg: "text-text-secondary", border: "border-text-secondary" },
+  info: { bg: "bg-info-soft", fg: "text-info", border: "border-info" },
+  neutral: { bg: "bg-sunken", fg: "text-text-secondary", border: "border-text-secondary" },
 };
 
 function dateParts(ymd: string) {
@@ -47,12 +48,12 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
         title="Attendance"
         back="/home"
         action={
-          <button type="button" aria-label={calendar ? "Show list" : "Show calendar"} onClick={() => setCalendar((c) => !c)} className="grid size-12 place-items-center rounded-full">
-            <Art name={calendar ? "view_list" : "calendar"} size={24} />
+          <button type="button" aria-label={calendar ? "Show list" : "Show calendar"} onClick={() => setCalendar((c) => !c)} className="press grid size-11 place-items-center rounded-full border border-border bg-surface">
+            <Art name={calendar ? "view_list" : "calendar"} size={22} />
           </button>
         }
       />
-      <div className="mx-auto max-w-xl px-page pb-24 md:max-w-3xl lg:max-w-5xl">
+      <div className="mx-auto max-w-xl px-page pb-24 md:max-w-3xl lg:max-w-none">
         <div className="flex items-center py-2">
           <button type="button" aria-label="Previous month" onClick={() => setDelta((d) => d - 1)} className="grid size-10 place-items-center rounded-full bg-attendance-card text-text">
             <Glyph name="chevron_right" className="rotate-180" />
@@ -66,7 +67,7 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
             aria-label="Next month"
             disabled={delta >= 0}
             onClick={() => setDelta((d) => Math.min(0, d + 1))}
-            className="grid size-10 place-items-center rounded-full bg-attendance-card text-text disabled:bg-[#eff1f4] disabled:opacity-40"
+            className="grid size-10 place-items-center rounded-full bg-attendance-card text-text disabled:bg-sunken disabled:opacity-40"
           >
             <Glyph name="chevron_right" />
           </button>
@@ -87,7 +88,8 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
         ) : !q.data ? (
           <LoadingState />
         ) : (
-          <div className="flex flex-col gap-4">
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] lg:gap-5">
+            <div className="flex flex-col gap-4">
             <TotalsCard totals={q.data.totals} inProgress={all.filter((r) => r.status === "in_progress").length} needsCorrection={all.filter((r) => r.status === "needs_correction").length} />
             <div className="flex flex-wrap gap-2">
               <button
@@ -106,8 +108,12 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
                 Print / PDF
               </Link>
             </div>
+            </div>
+            <div className="flex min-w-0 flex-col gap-4">
             {calendar ? (
-              <CalendarGrid from={range.from} rows={rows} today={today} />
+              <section aria-label="Calendar" className="panel p-4 sm:p-card">
+                <CalendarDays from={range.from} rows={rows} today={today} />
+              </section>
             ) : rows.length === 0 ? (
               <EmptyState art="event_note" title="No attendance days" body="There are no scheduled days for this period." />
             ) : (
@@ -132,14 +138,15 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
                 )}
               </>
             )}
+            </div>
           </div>
         )}
       </div>
       <Link
         href="/corrections/new"
-        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-4 z-20 inline-flex h-14 items-center gap-3 rounded-2xl bg-attendance-card px-4 text-[15px] font-semibold text-primary shadow-[0_3px_8px_rgba(38,51,66,0.18)] md:bottom-6"
+        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-4 z-20 inline-flex h-14 items-center gap-3 rounded-2xl bg-primary px-4 text-[15px] font-semibold text-white shadow-lift md:bottom-6"
       >
-        <Art name="edit_calendar" size={24} />
+        <Art name="edit_calendar" size={22} className="text-white" />
         Fix a punch
       </Link>
     </>
@@ -162,7 +169,7 @@ function TotalsCard({ totals, inProgress, needsCorrection }: { totals: Totals; i
   if (inProgress > 0) counts.push([inProgress, "In progress", "info"]);
   if (needsCorrection > 0) counts.push([needsCorrection, "To fix", "error"]);
   return (
-    <section aria-label="Month totals" className="rounded-card border border-border bg-surface p-card">
+    <section aria-label="Month totals" className="panel p-4 sm:p-card">
       <div className="flex items-center gap-3">
         <Art name="timer" size={44} />
         <div>
@@ -173,7 +180,7 @@ function TotalsCard({ totals, inProgress, needsCorrection }: { totals: Totals; i
           </p>
         </div>
       </div>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#eff1f4]" role="progressbar" aria-label={`Worked ${duration(worked)} of ${duration(required)}`} aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-sunken" role="progressbar" aria-label={`Worked ${duration(worked)} of ${duration(required)}`} aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100}>
         <div className="h-full rounded-full bg-success" style={{ width: `${progress * 100}%` }} />
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -257,7 +264,7 @@ function DayRowItem({ r, today }: { r: DayRow; today: string }) {
             {r.shortfall_seconds > 0 && <span className="block text-[12px] font-semibold text-error">-{duration(r.shortfall_seconds)}</span>}
           </span>
         )}
-        <Glyph name="chevron_right" size={20} className="text-[#B0B9C6]" />
+        <Glyph name="chevron_right" size={20} className="text-placeholder" />
       </Link>
       {fixLink(r) && (
         <Link href={fixLink(r)!.href} className="mt-1 inline-flex min-h-11 items-center px-2 text-body-md font-semibold text-primary">
@@ -265,65 +272,6 @@ function DayRowItem({ r, today }: { r: DayRow; today: string }) {
         </Link>
       )}
     </li>
-  );
-}
-
-function CalendarGrid({ from, rows, today }: { from: string; rows: DayRow[]; today: string }) {
-  const byDate = new Map(rows.map((r) => [r.shift_date, r]));
-  const first = new Date(`${from}T00:00:00Z`);
-  const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  const lead = (first.getUTCDay() + 6) % 7; // Monday first
-  const ym = from.slice(0, 8);
-  return (
-    <section aria-label="Calendar" className="rounded-card border border-border bg-surface p-3">
-      <div className="grid grid-cols-7 text-center text-[12px] font-bold text-text-secondary" aria-hidden>
-        {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => (
-          <span key={i}>{d}</span>
-        ))}
-      </div>
-      <div className="mt-2 grid grid-cols-7 gap-1.5">
-        {Array.from({ length: lead }, (_, i) => (
-          <span key={`l${i}`} />
-        ))}
-        {Array.from({ length: days }, (_, i) => {
-          const d = i + 1;
-          const date = `${ym}${String(d).padStart(2, "0")}`;
-          const r = byDate.get(date);
-          const s = r ? dayStatus(r) : { label: "No schedule", tone: "neutral" as Tone };
-          const plain = !r || r.status === "upcoming";
-          const cls = cx(
-            "grid aspect-square place-items-center rounded-[10px] text-[14px]",
-            plain ? "font-medium text-text-secondary" : cx("font-bold", TONE[s.tone].bg, TONE[s.tone].fg),
-            date === today && "border-2 border-primary",
-          );
-          return r ? (
-            <Link key={date} href={`/attendance/${date}`} aria-label={`${d}, ${s.label}`} className={cls}>
-              {d}
-            </Link>
-          ) : (
-            <span key={date} aria-label={`${d}, ${s.label}`} className={cls}>
-              {d}
-            </span>
-          );
-        })}
-      </div>
-      <ul className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5 text-body-sm text-text-secondary">
-        {(
-          [
-            ["success", "Present"],
-            ["warning", "Late / pending"],
-            ["error", "Absent / fix"],
-            ["info", "Leave"],
-            ["neutral", "Holiday / off"],
-          ] as [Tone, string][]
-        ).map(([tone, label]) => (
-          <li key={label} className="flex items-center gap-1.5">
-            <span className={cx("size-3.5 rounded border-[1.5px]", TONE[tone].bg, TONE[tone].border)} aria-hidden />
-            {label}
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

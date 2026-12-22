@@ -15,6 +15,9 @@ use uuid::Uuid;
 
 use crate::error::ApiResult;
 
+/// Longest a single statement of a request may run.
+const STATEMENT_TIMEOUT: &str = "15s";
+
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
 /// Who the database should believe is calling. Built only by the server after
@@ -47,7 +50,8 @@ pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Er
     //  * no ping before each checkout (two checkouts per request = two extra
     //    round trips). A dead connection fails one query and is dropped; the
     //    shorter idle timeout keeps that rare.
-    let cache = if statement_cache_ok(&opts) { 100 } else { 0 };
+    let session_pooler = statement_cache_ok(&opts);
+    let cache = if session_pooler { 100 } else { 0 };
     let opts = opts
         .statement_cache_capacity(cache)
         .application_name("web-hrms");
@@ -58,6 +62,20 @@ pub async fn connect(url: &str, max_connections: u32) -> Result<PgPool, sqlx::Er
         .idle_timeout(Some(Duration::from_secs(120)))
         .max_lifetime(Some(Duration::from_secs(1800)))
         .test_before_acquire(false)
+        // One-statement calls (query_as_session) cannot limit themselves: a
+        // timeout set inside a statement only applies to the next one. A
+        // transaction-mode pooler shares its connections, so it is left alone.
+        .after_connect(move |conn, _| {
+            Box::pin(async move {
+                if session_pooler {
+                    sqlx::query("select set_config('statement_timeout', $1, false)")
+                        .bind(STATEMENT_TIMEOUT)
+                        .execute(conn)
+                        .await?;
+                }
+                Ok(())
+            })
+        })
         .connect_with(opts)
         .await
 }
@@ -69,7 +87,16 @@ fn statement_cache_ok(opts: &PgConnectOptions) -> bool {
 }
 
 pub async fn migrate(pool: &PgPool) -> Result<(), sqlx::migrate::MigrateError> {
-    MIGRATOR.run(pool).await
+    // Migrations may take longer than a request is allowed to.
+    let mut conn = pool.acquire().await?;
+    let limit: String = sqlx::query_scalar("select current_setting('statement_timeout')")
+        .fetch_one(&mut *conn)
+        .await?;
+    let set = "select set_config('statement_timeout', $1, false)";
+    sqlx::query(set).bind("0").execute(&mut *conn).await?;
+    MIGRATOR.run(&mut *conn).await?;
+    sqlx::query(set).bind(limit).execute(&mut *conn).await?;
+    Ok(())
 }
 
 /// Starts a transaction acting as `caller`. `request_id` must be a UUID.
@@ -90,11 +117,12 @@ pub async fn begin_as(
         "select set_config('role', $1, true),
                 set_config('request.jwt.claims', $2, true),
                 set_config('hrms.request_id', $3, true),
-                set_config('statement_timeout', '15s', true)",
+                set_config('statement_timeout', $4, true)",
     )
     .bind(role)
     .bind(claims.to_string())
     .bind(request_id.to_string())
+    .bind(STATEMENT_TIMEOUT)
     .execute(&mut *tx)
     .await?;
     Ok(tx)
@@ -115,6 +143,27 @@ pub async fn query_json(
         .await?;
     tx.commit().await?;
     Ok(v.unwrap_or(Value::Null))
+}
+
+/// Runs `select <sql>` as the holder of a session cookie in one round trip
+/// (iam.call_as_session). `None` = the cookie no longer opens a session.
+pub async fn query_as_session(
+    pool: &PgPool,
+    token_hash: &[u8; 32],
+    request_id: Uuid,
+    sql: &str,
+    arg: Value,
+) -> ApiResult<Option<Value>> {
+    // fetch_all reads to the end, so an error raised at commit is not missed.
+    let call = "select iam.call_as_session($1, $2, $3, $4)";
+    let rows: Vec<Option<Value>> = sqlx::query_scalar(call)
+        .bind(&token_hash[..])
+        .bind(request_id)
+        .bind(sql)
+        .bind(arg)
+        .fetch_all(pool)
+        .await?;
+    Ok(rows.into_iter().next().map(|v| v.unwrap_or(Value::Null)))
 }
 
 /// Calls a `public.internal_*` function as the server with named arguments.

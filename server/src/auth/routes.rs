@@ -18,7 +18,11 @@ use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{password, session::Session, token};
+use super::{
+    password,
+    session::{Presented, Session},
+    token,
+};
 use crate::{
     app::{AppState, CLIENT_IP_HEADER, JsonBody, ok, request_id},
     db::{self, Caller, Claims},
@@ -789,17 +793,15 @@ pub fn rpc_name_ok(name: &str) -> bool {
         && !name.starts_with('_')
 }
 
-pub async fn rpc(
-    State(state): State<AppState>,
-    session: Session,
-    Path(name): Path<String>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> ApiResult<Response> {
-    let rid = session.request_id;
-    let tag = |e: ApiError| e.with_request_id(Some(rid.to_string()));
-    if !rpc_name_ok(&name) {
-        return Err(tag(ApiError::not_found()));
+/// Everything about a call that can be checked without the database.
+fn prepare_rpc(
+    catalog: &rpc::Catalog,
+    name: &str,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> ApiResult<rpc::Prepared> {
+    if !rpc_name_ok(name) {
+        return Err(ApiError::not_found());
     }
     let args: Value = if body.iter().all(u8::is_ascii_whitespace) {
         Value::Null
@@ -813,25 +815,53 @@ pub async fn rpc(
                     .is_some_and(|m| m.trim() == "application/json")
             });
         if !is_json {
-            return Err(tag(ApiError::new(
+            return Err(ApiError::new(
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "UNSUPPORTED_MEDIA_TYPE",
                 "Send JSON (Content-Type: application/json).",
-            )));
+            ));
         }
-        serde_json::from_slice(&body).map_err(|_| {
-            tag(ApiError::new(
+        serde_json::from_slice(body).map_err(|_| {
+            ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "INVALID_JSON",
                 "The request body is not valid JSON.",
-            ))
+            )
         })?
     };
+    rpc::prepare_public(catalog, name, &args)
+}
+
+pub async fn rpc(
+    State(state): State<AppState>,
+    who: Presented,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Response> {
+    let rid = who.request_id;
+    let tag = |e: ApiError| e.with_request_id(Some(rid.to_string()));
     let db = state.db()?;
-    let out = rpc::call_public(&db.pool, &db.catalog, &session.claims, &name, args, rid)
+    let call = match prepare_rpc(&db.catalog, &name, &headers, &body) {
+        Ok(call) => call,
+        Err(e) => {
+            // Someone who is not signed in learns only that.
+            who.resolve(&db.pool).await?;
+            return Err(tag(e));
+        }
+    };
+    // The session is checked in the same trip that runs the call.
+    match rpc::call_as_session(&db.pool, &who.token_hash, call, rid)
         .await
-        .map_err(tag)?;
-    Ok(axum::Json(out).into_response())
+        .map_err(tag)?
+    {
+        Some(out) => Ok(axum::Json(out).into_response()),
+        None => {
+            // The full check also removes an expired session.
+            who.resolve(&db.pool).await?;
+            Err(who.denied())
+        }
+    }
 }
 
 #[cfg(test)]

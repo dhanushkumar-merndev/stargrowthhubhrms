@@ -54,7 +54,7 @@ function RequestCard({ r, href, showWho }: { r: RequestRow; href: string; showWh
   const s = stateOf(r.state);
   const art = KIND_ART[r.kind] ?? { tile: "bg-approvals-card", art: "assignment" };
   return (
-    <Link href={href} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+    <Link href={href} className="flex items-center gap-3 panel p-4 sm:p-card">
       <span className={cx("grid size-12 shrink-0 place-items-center rounded-[14px]", art.tile)}>
         <Art name={art.art} size={26} />
       </span>
@@ -130,7 +130,9 @@ function List({ paged, empty, href, showWho, row }: { paged: ReturnType<typeof u
   );
 }
 
-function Timeline({ events, timeZone }: { events: RequestEvent[]; timeZone: string }) {
+// Who reviewed a request is never shown: a step taken by someone other than
+// the person who asked shows no name.
+function Timeline({ events, timeZone, ownerId }: { events: RequestEvent[]; timeZone: string; ownerId: string }) {
   if (!events.length) return null;
   return (
     <SectionCard>
@@ -140,7 +142,7 @@ function Timeline({ events, timeZone }: { events: RequestEvent[]; timeZone: stri
           <li key={i} className="border-l-2 border-border pl-3">
             <p className="font-semibold">{eventLabel(e.action)}</p>
             <p className="text-body-sm text-text-secondary">
-              {e.actor ? `${e.actor.name} · ` : ""}
+              {e.actor && e.actor.id === ownerId ? `${e.actor.name} · ` : ""}
               {stamp(e.created_at, timeZone)}
               {e.revision_no && e.revision_no > 1 ? ` · version ${e.revision_no}` : ""}
             </p>
@@ -199,7 +201,6 @@ function Header({ r, who, extra }: { r: RequestDetail; who?: boolean; extra?: Re
         {r.edited && <StatusChip label={`Edited · version ${r.current_revision}`} tone="neutral" />}
         {extra}
       </div>
-      {r.reviewer && <p className="mt-2 text-body-md text-text-secondary">Approver: {r.reviewer.name}</p>}
     </SectionCard>
   );
 }
@@ -315,7 +316,7 @@ export function MyRequests({ embedded = false, kinds = MY_KINDS, initialKind = "
   return (
     <>
       {!embedded && <PageTitle title="My requests" back="/action" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />}
-      <div className={cx("mx-auto flex flex-col gap-4", embedded ? "" : "max-w-xl p-page md:max-w-3xl lg:max-w-5xl")}>
+      <div className={cx("mx-auto flex flex-col gap-4", embedded ? "" : "max-w-xl p-page md:max-w-3xl lg:max-w-none")}>
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
             <PillTabs label="Request type" tabs={kinds} value={kind} onChange={setKind} />
@@ -395,14 +396,14 @@ export function MyRequestDetail({ id }: { id: string }) {
   return (
     <>
       <PageTitle title={requestTitle(r)} back="/requests" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page pb-32">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page pb-32">
         {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
         <Header r={r} />
         {r.state === "returned" && <Banner tone="warning">Returned for changes{ret ? `: “${ret}”` : "."} Edit and send it again.</Banner>}
         {r.state === "withdrawal_pending" && <Banner tone="info">Your approver has to accept the withdrawal.</Banner>}
         {r.state === "cancellation_pending" && <Banner tone="info">Your approver has to approve the cancellation. The leave stays booked until then.</Banner>}
         <Details r={r} timeZone={tz} />
-        <Timeline events={r.events ?? []} timeZone={tz} />
+        <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
         {(edit || a.withdraw || a.cancel) && (
           <div className="flex flex-col gap-2">
             {edit && (
@@ -498,7 +499,7 @@ function DirectDecision({ r, onDone }: { r: RequestRow; onDone: () => void }) {
   };
   const art = KIND_ART[r.kind] ?? { tile: "bg-approvals-card", art: "assignment" };
   return (
-    <div className="flex flex-col gap-2 rounded-card border border-border bg-surface p-card">
+    <div className="flex flex-col gap-2 panel p-4 sm:p-card">
       <div className="flex items-center gap-3">
         <span className={cx("grid size-12 shrink-0 place-items-center rounded-[14px]", art.tile)}>
           <Art name={art.art} size={26} />
@@ -602,7 +603,7 @@ export function RequestCenter() {
   if (!c.canReview)
     return (
       <>
-        <PageTitle title="Request center" back="/action?tab=hr" />
+        <PageTitle title="Approvals" back="/action?tab=hr" />
         <EmptyState art="lock" title="Only HR or Admin can review requests" />
       </>
     );
@@ -610,8 +611,8 @@ export function RequestCenter() {
   const filtered = Boolean(q || department || from || to);
   return (
     <>
-      <PageTitle title="Request center" back="/action?tab=hr" />
-      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-5xl">
+      <PageTitle title="Approvals" back="/action?tab=hr" />
+      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-none">
         <PillTabs label="Section" tabs={CENTER_VIEWS} value={view === "halfdays" ? "halfdays" : "requests"} onChange={setView} />
         {view === "halfdays" ? (
           <HalfDays />
@@ -630,7 +631,7 @@ export function RequestCenter() {
             <label htmlFor="rc-department" className="mb-1.5 block text-body-md font-medium text-text-secondary">
               Department
             </label>
-            <select id="rc-department" value={department} onChange={(e) => setDepartment(e.target.value)} className="min-h-12 w-full rounded-input border border-border bg-surface px-4">
+            <select id="rc-department" value={department} onChange={(e) => setDepartment(e.target.value)} className="min-h-12 w-full rounded-input border border-rim bg-white px-4">
               <option value="">All departments</option>
               {(structure.data?.departments ?? []).filter((d) => d.active).map((d) => (
                 <option key={d.id} value={d.id}>
@@ -722,7 +723,7 @@ export function ApprovalDetail({ id }: { id: string }) {
     return (
       <>
         <PageTitle title={title} back="/approvals" />
-        <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+        <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
           <Banner tone="warning">This request has no approver. As Admin you can review it yourself; say why. Reviewing locks the current version.</Banner>
           <TextArea label="Reason" value={openReason} onChange={setOpenReason} error={openReason.trim() ? null : undefined} rows={3} />
           <Button busy={busy} disabled={!openReason.trim()} onClick={() => open(openReason.trim())}>
@@ -757,7 +758,7 @@ export function ApprovalDetail({ id }: { id: string }) {
   return (
     <>
       <PageTitle title={title} back="/approvals" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page pb-32">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page pb-32">
         {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
         <Header r={r} who extra={adminFallback ? <StatusChip label="Admin fallback" tone="warning" /> : null} />
         {r.kind === "leave" && bal && (
@@ -772,7 +773,7 @@ export function ApprovalDetail({ id }: { id: string }) {
           </Banner>
         )}
         <Details r={r} timeZone={tz} />
-        <Timeline events={r.events ?? []} timeZone={tz} />
+        <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
 
         {panel === "readonly" && <p className="text-body-md text-text-secondary">Only HR or Admin can approve, return or reject requests.</p>}
         {panel === "decide" && (

@@ -4,7 +4,8 @@
 // payroll_uploads_screen.dart and documents_screen.dart.
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import useSWR from "swr";
 import { ApiError, newOperationId, rpc } from "@/lib/api";
 import { dayLabel, todayIn } from "@/lib/attendance";
 import { type FileClass, sizeLabel, uploadFile } from "@/lib/files";
@@ -88,27 +89,31 @@ export function SalaryCard({ s, editable, onEdit }: { s: Salary; editable?: bool
 
 export function MySalary() {
   const q = useRpc<Salary>("get_my_salary", {});
-  if (q.error) return <><PageTitle title="My salary" back="/action" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="My salary" back="/action" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title="Payslips" back="/action" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title="Payslips" back="/action" /><LoadingState /></>;
   const req = q.data.bank_request && PENDING.includes(q.data.bank_request.state) ? q.data.bank_request : null;
   return (
     <>
-      <PageTitle title="My salary" back="/action" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <PageTitle title="Payslips" back="/action" />
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page lg:grid lg:grid-cols-[1.35fr_1fr] lg:items-start lg:gap-5">
         {req && (
-          <Banner tone="info">
-            Bank change request: {stateOf(req.state).label.toLowerCase()}.{" "}
-            <Link href={`/requests/${req.id}`} className="font-semibold underline">
-              View
-            </Link>
-          </Banner>
+          <div className="lg:col-span-2">
+            <Banner tone="info">
+              Bank change request: {stateOf(req.state).label.toLowerCase()}.{" "}
+              <Link href={`/requests/${req.id}`} className="font-semibold underline">
+                View
+              </Link>
+            </Banner>
+          </div>
         )}
-        <SalaryCard s={q.data} />
-        <Link href="/salary/bank-details" className="inline-flex min-h-12 items-center justify-center rounded-button border border-border font-semibold text-primary">
-          {req ? "Edit bank change request" : q.data.profile?.account_last4 ? "Change bank account" : "Add bank account"}
-        </Link>
+        <div className="flex flex-col gap-4 lg:order-2">
+          <SalaryCard s={q.data} />
+          <Link href="/salary/bank-details" className="inline-flex min-h-12 items-center justify-center rounded-button border border-border font-semibold text-primary">
+            {req ? "Edit bank change request" : q.data.profile?.account_last4 ? "Change bank account" : "Add bank account"}
+          </Link>
+        </div>
         <section aria-label="Payslips" className="flex flex-col gap-2">
-          <h2 className="text-title-md font-semibold">Payslips</h2>
+          <h2 className="text-title-md font-semibold">Monthly payslips</h2>
           <PayslipHistory />
         </section>
       </div>
@@ -243,7 +248,7 @@ export function PayslipHistory() {
                     type="button"
                     disabled={!can}
                     onClick={() => setOpen(s)}
-                    className="flex w-full items-center gap-3 rounded-card border border-border bg-surface p-card text-left enabled:hover:bg-background disabled:cursor-default"
+                    className="flex w-full items-center gap-3 panel p-4 sm:p-card text-left enabled:hover:bg-background disabled:cursor-default"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{monthLabel(s.salary_month)}</p>
@@ -278,47 +283,55 @@ interface UploadRow {
 }
 
 /** Picks one employee by search (used by payroll uploads). */
-export function EmployeePicker({ value, onChange }: { value: EmployeeRow | null; onChange: (e: EmployeeRow | null) => void }) {
-  const [search, setSearch] = useState("");
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setQ(search.trim()), 300);
-    return () => clearTimeout(t);
-  }, [search]);
-  const list = useRpc<Paged<EmployeeRow>>(value || !q ? null : "list_employees", { p_search: q, p_status: "active", p_team_id: null, p_department_id: null, p_limit: 8, p_offset: 0 });
-  if (value)
-    return (
-      <div>
-        <span className="mb-1.5 block text-body-md font-medium text-text-secondary">Employee</span>
-        <div className="flex items-center justify-between rounded-input border border-border bg-surface px-4 py-3">
-          <span>
-            <span className="font-semibold">{value.name}</span> <span className="text-text-secondary">· {value.code}</span>
-          </span>
-          <Button variant="text" type="button" onClick={() => onChange(null)}>
-            Change
-          </Button>
-        </div>
-      </div>
-    );
+/** Every active employee, by name, for the pick lists (pages of 100 until all are read). */
+async function loadActiveEmployees(): Promise<EmployeeRow[]> {
+  const all: EmployeeRow[] = [];
+  for (let offset = 0; offset < 5000; offset += 100) {
+    const page = await rpc<Paged<EmployeeRow>>("list_employees", { p_search: null, p_status: "active", p_team_id: null, p_department_id: null, p_limit: 100, p_offset: offset });
+    all.push(...page.rows);
+    if (all.length >= (page.total ?? 0) || page.rows.length === 0) break;
+  }
+  return all.sort((x, y) => x.name.localeCompare(y.name));
+}
+
+/**
+ * Picks one employee from a list (a drop-down, so nobody has to know or type
+ * an ID). On a phone it opens the native picker; on a keyboard, typing the first
+ * letters of a name jumps to it. `excludeId` leaves one person out (for example
+ * the person doing the choosing).
+ */
+export function EmployeePicker({ value, onChange, label = "Employee", excludeId }: { value: EmployeeRow | null; onChange: (e: EmployeeRow | null) => void; label?: string; excludeId?: string }) {
+  const list = useSWR<EmployeeRow[], Error>("employee-pick-list", loadActiveEmployees, { revalidateOnFocus: false });
+  const rows = (list.data ?? []).filter((r) => r.id !== excludeId);
+  // Keep the chosen person visible even if they are not in the active list.
+  const options = value && !rows.some((r) => r.id === value.id) ? [value, ...rows] : rows;
+  const id = useId();
   return (
     <div>
-      <TextField label="Employee" type="search" placeholder="Search name or ID" value={search} onChange={(e) => setSearch(e.target.value)} />
-      {q && (
-        <ul className="mt-1 overflow-hidden rounded-input border border-border bg-surface" aria-label="Matching employees">
-          {!list.data ? (
-            <li className="p-3 text-body-md text-text-secondary">Searching…</li>
-          ) : list.data.rows.length === 0 ? (
-            <li className="p-3 text-body-md text-text-secondary">Nobody matches “{q}”</li>
-          ) : (
-            list.data.rows.map((r) => (
-              <li key={r.id}>
-                <button type="button" className="w-full p-3 text-left hover:bg-background" onClick={() => onChange(r)}>
-                  <span className="font-semibold">{r.name}</span> <span className="text-text-secondary">· {r.code}</span>
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
+      <label htmlFor={id} className="mb-1.5 block text-body-md font-medium text-text-secondary">
+        {label}
+      </label>
+      <select
+        id={id}
+        value={value?.id ?? ""}
+        disabled={!list.data && !list.error}
+        onChange={(e) => onChange(options.find((r) => r.id === e.target.value) ?? null)}
+        className="min-h-12 w-full rounded-input border border-rim bg-white px-4 disabled:opacity-60"
+      >
+        <option value="">{!list.data && !list.error ? "Loading employees…" : options.length === 0 ? "No employees to choose" : "Choose an employee"}</option>
+        {options.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.name} · {r.code}
+          </option>
+        ))}
+      </select>
+      {list.error && (
+        <p className="mt-1 text-body-sm text-error">
+          Could not load the employees.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => void list.mutate()}>
+            Try again
+          </button>
+        </p>
       )}
     </div>
   );
@@ -391,7 +404,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
   return (
     <>
       <PageTitle title="Payslip uploads" back="/workspace" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         {notice && <Banner tone="success">{notice}</Banner>}
         <SectionCard>
           <div className="flex flex-col gap-3">
@@ -467,7 +480,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
             {recent.data.rows.map((r) => {
               const latest = r.versions[0];
               return (
-                <li key={r.payslip_id} className="flex items-center gap-3 rounded-card border border-border bg-surface p-card">
+                <li key={r.payslip_id} className="flex items-center gap-3 panel p-4 sm:p-card">
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">
                       {r.employee.name} <span className="font-normal text-text-secondary">· {r.employee.code}</span>
@@ -509,7 +522,7 @@ export function DocumentList({ items, emptyTitle, onOpen, onRename, onRemove }: 
       {items.map((d) => {
         const editable = d.can_edit !== false;
         return (
-          <li key={d.record_id} className="rounded-card border border-border bg-surface p-card">
+          <li key={d.record_id} className="panel p-4 sm:p-card">
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{d.title || "Untitled"}</p>
@@ -686,7 +699,7 @@ export function Documents({ now = new Date(), policiesOnly = false }: { now?: Da
   return (
     <>
       <PageTitle title={title} back="/action" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-5xl flex-col gap-4 p-page">
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         {notice && <Banner tone="success">{notice}</Banner>}
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between">

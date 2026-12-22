@@ -47,6 +47,30 @@ describe("Half days", () => {
     expect(calls.some((c) => c.path === "/rpc/mark_half_day")).toBe(false);
   });
 
+  it("picks the employee from a list, never by typing an ID, and sends the choice", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch(base({ "/rpc/mark_half_day": () => ok({ id: "h9" }) }));
+    wrap(<HalfDays now={NOW} />);
+    const pick = await screen.findByLabelText("Employee");
+    expect(pick.tagName).toBe("SELECT");
+    expect(screen.queryByPlaceholderText(/Search name or ID/)).not.toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Ravi Kumar · EMP002" })).toBeInTheDocument();
+    await user.selectOptions(pick, "e2");
+    await user.click(screen.getByLabelText(/Second half/));
+    await user.type(screen.getByLabelText("Reason"), "Doctor visit");
+    await user.click(screen.getByRole("button", { name: "Mark half day" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/mark_half_day")!.body).toMatchObject({ p_employee_id: "e2", p_date: "2026-12-19", p_half: "second", p_reason: "Doctor visit" }));
+    expect(await screen.findByText(/marked for Ravi Kumar/)).toBeInTheDocument();
+  });
+
+  it("does not offer the person doing the marking", async () => {
+    const me = ctx("hr").employee;
+    mockFetch(base({ "/rpc/list_employees": () => ok({ rows: [person, { ...person, id: me.id, code: "HR01", name: "Hema HR" }], total: 2, limit: 100, offset: 0 }) }));
+    wrap(<HalfDays now={NOW} />);
+    await screen.findByRole("option", { name: "Ravi Kumar · EMP002" });
+    expect(screen.queryByRole("option", { name: "Hema HR · HR01" })).not.toBeInTheDocument();
+  });
+
   it("shows what the server refuses, and lists then removes a half day", async () => {
     const user = userEvent.setup();
     let listed = [{ id: "h1", date: "2026-12-18", half: "second", reason: "Doctor visit", employee: { id: "e2", code: "EMP002", name: "Ravi Kumar" }, marked_by: "Hema", created_at: "2026-12-18T05:00:00Z" }];

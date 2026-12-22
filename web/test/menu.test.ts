@@ -15,7 +15,7 @@ describe("three-role RBAC in the one menu (Actions)", () => {
     for (const x of ["/attendance/today", "/attendance", "/leave?tab=apply", "/leave", "/leave?tab=holidays", "/salary", "/requests", "/profile", "/documents", "/policies", "/settings"])
       expect(hrefs("employee")).toContain(x);
     expect(labels("employee")).not.toContain("Payroll uploads");
-    expect(labels("employee")).not.toContain("Employees");
+    expect(labels("employee")).not.toContain("People");
   });
   it("My Workmates is gone and salary and payslips are one entry", () => {
     for (const r of ["employee", "hr", "admin"] as const) {
@@ -27,7 +27,7 @@ describe("three-role RBAC in the one menu (Actions)", () => {
   it("HR gets approvals, team, people and holidays, but not Admin-only setup", () => {
     expect(scopes("hr").map((s) => s.scope)).toEqual(["user", "hr"]);
     const l = labels("hr");
-    for (const x of ["Request center", "Mark a half day", "Payroll uploads", "Employees", "Import from Excel", "Teams", "Shifts", "Roles", "Attendance machines", "Holidays & Saturdays off", "Workspace", "Who's in"]) expect(l).toContain(x);
+    for (const x of ["Approvals", "Mark a half day", "Payroll uploads", "People", "Import from Excel", "Teams", "Shifts", "Roles", "Attendance machines", "Holidays & Saturdays off", "Workspace", "Who's in"]) expect(l).toContain(x);
     for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Leave types", "Audit history"]) expect(l).not.toContain(x);
   });
   it("Admin sees everything", () => {

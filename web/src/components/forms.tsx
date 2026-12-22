@@ -21,7 +21,7 @@ export function Select({ label, value, onChange, options, error, placeholder }: 
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-invalid={error ? true : undefined}
-        className={cx("min-h-12 w-full rounded-input border bg-surface px-4", error ? "border-error" : "border-border")}
+        className={cx("min-h-12 w-full rounded-input border bg-white px-3.5", error ? "border-error" : "border-rim")}
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
         {options.map((o) => (
