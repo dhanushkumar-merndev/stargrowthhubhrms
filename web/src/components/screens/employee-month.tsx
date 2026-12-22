@@ -7,11 +7,11 @@
 
 import { useState } from "react";
 import { duration, monthRange } from "@/lib/attendance";
-import { money } from "@/lib/people";
 import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
 import { Art, ErrorState, KeyValue, LoadingState, SectionCard } from "../ui";
 import { EmployeeAttendance } from "./employee-attendance";
+import { PayCard } from "./month-pay";
 
 export type MonthSummary = {
   month: string;
@@ -37,6 +37,11 @@ export type MonthSummary = {
   per_day_amount?: number | string | null;
   estimated_deduction?: number | string | null;
   estimated_pay?: number | string | null;
+  /** Days counted so far (from joining, up to today) and those that are paid. */
+  counted_days?: number;
+  paid_days?: number | string;
+  no_shift_days?: number;
+  earned_so_far?: number | string | null;
 };
 
 const num = (v: number | string | null | undefined) => (v == null ? 0 : Number(v));
@@ -107,23 +112,7 @@ export function EmployeeMonth({ employeeId, today, canSeePay, own = false }: { e
               {s.late_days % 4 ? ` · ${s.lates_until_next_cut} more until the next cut` : ""}.
             </p>
           </SectionCard>
-          {canSeePay && (
-            <SectionCard>
-              <h3 className="mb-2 text-title-sm font-semibold">Salary estimate</h3>
-              {s.monthly_salary == null ? (
-                <p className="text-body-md text-text-secondary">No monthly salary is set. Add it in the Pay tab to see the estimate.</p>
-              ) : (
-                <>
-                  <KeyValue k="Monthly salary" v={money(s.monthly_salary, s.currency)} />
-                  <KeyValue k="Per day" v={`${money(s.per_day_amount, s.currency)} (÷ ${s.days_in_month} days)`} />
-                  <KeyValue k="Days cut" v={`${days(s.cut_days)} (late ${num(s.late_penalty_days)} · absent ${num(s.unpaid_without_permission_days)} · unpaid leave ${num(s.unpaid_with_permission_days)})`} />
-                  <KeyValue k="Deduction" v={money(s.estimated_deduction, s.currency)} />
-                  <KeyValue k="Estimated pay" v={money(s.estimated_pay, s.currency)} />
-                  <p className="mt-2 text-body-sm text-text-secondary">An estimate to prepare the payslip; it changes as the month goes on.</p>
-                </>
-              )}
-            </SectionCard>
-          )}
+          {canSeePay && <PayCard s={s} today={today} noSalary="No monthly salary is set. Add it in the Pay tab." />}
         </div>
       )}
     </>

@@ -68,11 +68,42 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
+/// The PDF without the contents of its streams. Pictures and fonts are random
+/// bytes: a large scan would otherwise contain `/JS` by chance and be refused.
+fn outside_streams(b: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(start) = find(&b[i..], b"stream") {
+        let body = i + start + 6;
+        // A stream follows its dictionary (`>>`) and starts on a new line.
+        let opens = matches!(b.get(body), Some(b'\r' | b'\n'))
+            && b[..i + start].trim_ascii_end().ends_with(b">>");
+        if !opens {
+            out.extend_from_slice(&b[i..body]);
+            i = body;
+            continue;
+        }
+        out.extend_from_slice(&b[i..body]);
+        match find(&b[body..], b"endstream") {
+            Some(end) => {
+                out.push(b'\n');
+                out.extend_from_slice(b"endstream");
+                i = body + end + 9;
+            }
+            // Never closed: keep checking the rest instead of skipping it.
+            None => i = body,
+        }
+    }
+    out.extend_from_slice(&b[i..]);
+    out
+}
+
 fn check_pdf(b: &[u8]) -> Option<&'static str> {
     let tail = &b[b.len().saturating_sub(4096)..];
     if find(tail, b"%%EOF").is_none() {
         return Some("The PDF is incomplete or damaged.");
     }
+    let b = &outside_streams(b)[..];
     if count_names(b, b"Encrypt") > 0 {
         return Some("Password-protected PDFs cannot be checked. Upload an unprotected copy.");
     }
@@ -270,6 +301,22 @@ pub mod tests {
             validate(&png(10, 10), "image/jpeg", IMAGES).error,
             Some("The file content does not match its type.")
         );
+    }
+
+    #[test]
+    fn picture_data_is_not_read_as_scripts() {
+        let scan = "4 0 obj << /Length 9 >>\nstream\n\u{1}/JS \u{2}/XFA!\nendstream endobj";
+        assert!(validate(&pdf(scan), "application/pdf", PDF_ONLY).valid);
+        for hidden in [
+            "<< /A 1 >>\nstream\nx\nendstream /JS (a)",
+            "<< /A 1 >>\nstream\nx /JS (never closed)",
+            "(a word: stream\n) /JS (a)",
+        ] {
+            assert!(
+                !validate(&pdf(hidden), "application/pdf", PDF_ONLY).valid,
+                "{hidden}"
+            );
+        }
     }
 
     #[test]

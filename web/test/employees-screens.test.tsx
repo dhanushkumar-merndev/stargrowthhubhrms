@@ -359,7 +359,7 @@ describe("Employee detail", () => {
       month: "2026-11-01", counted_to: "2026-11-14", days_in_month: 30, worked_days: 9, worked_seconds: 9 * 8.5 * 3600, workdays_so_far: 10,
       present_days: 9, late_days: 5, excused_late_days: 1, late_penalty_days: 1, lates_until_next_cut: 3,
       unpaid_with_permission_days: 0, unpaid_without_permission_days: 1, paid_leave_days: 0, medical_leave_days: 0, outside_days: 0, wfh_days: 0,
-      cut_days: 2, monthly_salary: 30000, currency: "INR", per_day_amount: 1000, estimated_deduction: 2000, estimated_pay: 28000,
+      cut_days: 2, monthly_salary: 30000, currency: "INR", per_day_amount: 1000, estimated_deduction: 2000, estimated_pay: 28000, counted_days: 13, paid_days: 11, earned_so_far: 11000,
     };
     const calls = mockFetch(routes({ "/rpc/get_month_summary": () => ok(month) }));
     wrap(<EmployeeDetail id="e2" now={NOW} />);
@@ -367,7 +367,9 @@ describe("Employee detail", () => {
     expect(await screen.findByText("9 of 10 workdays")).toBeInTheDocument();
     expect(screen.getByText("76h 30m")).toBeInTheDocument();
     expect(screen.getByText(/3 more until the next cut/)).toBeInTheDocument();
-    expect(screen.getByText("Estimated pay")).toBeInTheDocument();
+    expect(screen.getByText("Pay so far this month")).toBeInTheDocument();
+    expect(screen.getByText("₹11,000")).toBeInTheDocument();
+    expect(screen.getByText("11 days × ₹1,000 a day")).toBeInTheDocument();
     expect(screen.getByText("₹28,000")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/rpc/get_month_summary")!.body).toEqual({ p_employee_id: "e2", p_month: "2026-11-01" });
     expect(screen.getByRole("button", { name: "Next month" })).toBeDisabled();

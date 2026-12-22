@@ -95,7 +95,10 @@ describe("documents and files", () => {
     expect(fileError({ name: "a.pdf", size: 0 }, "employee_document")).toMatch(/empty/);
     expect(fileError({ name: "a.pdf", size: 5_000_001 }, "employee_document")).toMatch(/5 MB/);
     expect(fileError({ name: "a.pdf", size: 5_000_000 }, "employee_document")).toBeNull();
-    expect(fileError({ name: "a.png", size: 10 }, "payslip")).toBe("Use a PDF file.");
+    expect(fileError({ name: "a.png", size: 10 }, "payslip")).toBeNull();
+    expect(fileError({ name: "a.docx", size: 10 }, "payslip")).toBe("Use a PDF, JPG or PNG file.");
+    expect(fileError({ name: "a.jpg", size: 12_000_000 }, "leave_attachment")).toBeNull();
+    expect(fileError({ name: "a.jpg", size: 30_000_001 }, "leave_attachment")).toMatch(/too big/);
     expect(fileError({ name: "a.webp", size: 10 }, "avatar")).toBeNull();
     expect(fileError({ name: "a.pdf", size: 10 }, "avatar")).toMatch(/image/);
     expect(fileError({ name: "a.jpg", size: 10 }, "leave_attachment")).toBeNull();

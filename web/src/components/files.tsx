@@ -74,7 +74,8 @@ export function FileViewer({ versionId, title, path, onClose }: { versionId: str
     fetchFile(versionId, "view", path)
       .then((f) => {
         if (!live) return;
-        made = URL.createObjectURL(f.blob);
+        // Only a PDF or a picture is ever shown in the page.
+        made = URL.createObjectURL(f.mime.startsWith("image/") ? f.blob : new Blob([f.blob], { type: "application/pdf" }));
         setFile(f);
         setUrl(made);
       })
@@ -99,11 +100,17 @@ export function FileViewer({ versionId, title, path, onClose }: { versionId: str
             // eslint-disable-next-line @next/next/no-img-element -- blob URL from memory
             <img src={url} alt={title} className="max-h-[60dvh] w-full rounded-input object-contain" />
           ) : (
-            <iframe title={title} src={url} sandbox="" className="h-[60dvh] w-full rounded-input border border-border" />
+            // No sandbox attribute: Chrome refuses to show any PDF in a sandboxed frame.
+            <iframe title={title} src={url} className="h-[60dvh] w-full rounded-input border border-border" />
           )}
-          <Button variant="outlined" onClick={() => saveBlob(file)}>
-            Download
-          </Button>
+          <div className="flex gap-2">
+            <a href={url} target="_blank" rel="noopener" className="press inline-flex min-h-12 flex-1 items-center justify-center rounded-button border border-border font-semibold text-primary">
+              Full screen
+            </a>
+            <Button variant="outlined" className="flex-1" onClick={() => saveBlob(file)}>
+              Download
+            </Button>
+          </div>
         </div>
       )}
     </Sheet>

@@ -1038,7 +1038,7 @@ export function WorkspaceScreen() {
     { label: "Approvals", href: "/approvals", show: c.canReview },
     { label: "Hours report", href: "/reports/hours", show: c.canOrgReports },
     { label: "Employees", href: "/employees", show: c.canViewEmployees },
-    { label: "Payslip uploads", href: "/payroll/uploads", show: c.canManagePayroll },
+    { label: "Payroll", href: "/payroll", show: c.canManagePayroll },
     { label: "Outside work", href: "/admin/outside-work", show: c.isHrOrAdmin },
     { label: "Announcement", href: "/announcements/new", show: c.canAnnounce },
     { label: "Attendance machines", href: "/devices", show: c.canManageDevices },

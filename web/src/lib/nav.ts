@@ -29,7 +29,7 @@ export function navFor(c: Caps): { workspace: NavLink[]; admin: NavLink[] } {
   const admin: NavLink[] = [];
   if (c.canReview) admin.push({ href: "/approvals", label: "Approvals", art: "check_circle", badge: "reviews" });
   if (c.canViewEmployees) admin.push({ href: "/employees", label: "People", art: "groups" });
-  if (c.canManagePayroll) admin.push({ href: "/payroll/uploads", label: "Payroll", art: "payroll" });
+  if (c.canManagePayroll) admin.push({ href: "/payroll", label: "Payroll", art: "payroll" });
   if (c.canManageDevices) admin.push({ href: "/devices", label: "Machines", art: "smartphone" });
   if (moreTools(c).length) admin.push({ href: "/action", label: "More tools", art: "grid_view" });
   return { workspace: WORKSPACE, admin };
@@ -55,7 +55,6 @@ const PART_OF: [string, string][] = [
   ["/work", "/tasks"],
   ["/policies", "/documents"],
   ["/payslips", "/salary"],
-  ["/payroll", "/payroll/uploads"],
   ["/people", "/employees"],
   ["/admin", "/action"],
   ["/reports", "/action"],

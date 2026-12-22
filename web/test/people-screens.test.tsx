@@ -217,7 +217,7 @@ describe("Payslips (inside My salary)", () => {
     expect(screen.getByText(/Archived — ask HR/)).toBeInTheDocument();
     expect(oct).toHaveTextContent("updated");
     await user.click(oct);
-    expect(await screen.findByTitle("Payslip · October 2026")).toHaveAttribute("sandbox", "");
+    expect(await screen.findByTitle("Payslip · October 2026")).not.toHaveAttribute("sandbox");
     expect(calls.find((c) => c.path === "/files/fv1")!.query.get("purpose")).toBe("view");
   });
 
@@ -335,6 +335,56 @@ describe("Payroll uploads", () => {
     await waitFor(() => expect(calls.find((c) => c.path === "/rpc/publish_payslip")?.body).toMatchObject({ p_reason: "Wrong bonus" }));
   });
 
+  it("fills the amount from the days worked", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      ...session("hr"),
+      "/rpc/list_employees": () => ok({ rows: [emp], total: 1, limit: 8, offset: 0 }),
+      "/rpc/list_payslip_uploads": (b) => ok({ rows: (b as { p_employee_id: string | null }).p_employee_id ? [slip(null)] : [], total: 0, limit: 20, offset: 0 }),
+      "/files": () => ok({ file_version_id: "fv9" }),
+      "/rpc/get_month_summary": () => ok({ month: "2026-10-01", monthly_salary: 31000, earned_so_far: 28000 }),
+    });
+    wrap(<PayrollUploads now={NOW} />);
+    await pickAndUpload(user);
+    await user.click(await screen.findByRole("button", { name: "Use this amount" }));
+    expect(screen.getByLabelText("Amount paid (optional)")).toHaveValue("28000");
+    expect(calls.find((c) => c.path === "/rpc/get_month_summary")!.body).toEqual({ p_employee_id: "e2", p_month: "2026-10-01" });
+  });
+
+  it("a payslip can be corrected and deleted", async () => {
+    const user = userEvent.setup();
+    let rows = [{ ...slip("fv1"), published_at: "2026-11-01T00:00:00Z", net_amount: 25000 }];
+    const calls = mockFetch({
+      ...session("hr"),
+      "/rpc/list_employees": () => ok({ rows: [emp], total: 1, limit: 8, offset: 0 }),
+      "/rpc/list_payslip_uploads": () => ok({ rows, total: rows.length, limit: 20, offset: 0 }),
+      "/rpc/set_payslip_amount": () => ok({}),
+      "/rpc/remove_payslip": () => ((rows = []), ok({})),
+    });
+    wrap(<PayrollUploads now={NOW} />);
+    await user.click(await screen.findByRole("button", { name: "Edit Ravi K, October 2026" }));
+    let dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(within(dialog).getByText("Nothing changed.")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText("Amount paid"));
+    await user.type(within(dialog).getByLabelText("Amount paid"), "26,500");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Payslip updated.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/set_payslip_amount")!.body).toEqual({ p_employee_id: "e2", p_salary_month: "2026-10-01", p_net_amount: 26500 });
+    expect(calls.some((c) => c.path === "/files")).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: "Delete Ravi K, October 2026" }));
+    dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(within(dialog).getByText("Say why it is deleted.")).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/rpc/remove_payslip")).toBe(false);
+    await user.type(within(dialog).getByLabelText("Reason"), "Wrong month");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText("Payslip deleted.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/remove_payslip")!.body).toEqual({ p_payslip_id: "ps1", p_reason: "Wrong month", p_expected_version: 5 });
+    expect(await screen.findByText("No payslips uploaded yet")).toBeInTheDocument();
+  });
+
   it("a server-side rejection (bad PDF) is shown and nothing is published", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({
@@ -368,7 +418,7 @@ describe("Documents", () => {
     const dialog = screen.getByRole("dialog", { name: "Add document" });
     await user.click(within(dialog).getByRole("button", { name: "Upload" }));
     expect(within(dialog).getByText("Give the document a name.")).toBeInTheDocument();
-    expect(within(dialog).getByText("Choose a PDF.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Choose a PDF or a photo.")).toBeInTheDocument();
     await user.type(within(dialog).getByLabelText("Name"), "PAN card");
     await user.upload(within(dialog).getByLabelText("File"), pdf());
     await user.click(within(dialog).getByRole("button", { name: "Upload" }));

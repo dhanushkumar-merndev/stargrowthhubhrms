@@ -6,8 +6,11 @@
 // the server answers with Cache-Control: no-store.
 
 import { API_BASE, ApiError, OFFLINE_MESSAGE, rpc, toApiError } from "./api";
+import { jpegToPdf } from "./photo-pdf";
 
 export const MAX_FILE_BYTES = 5_000_000;
+/** Photos are made smaller before they are sent, so a big one may be chosen. */
+export const MAX_PHOTO_BYTES = 30_000_000;
 export type FileClass = "employee_document" | "payslip" | "avatar" | "company_policy" | "leave_attachment" | "medical_attachment" | "correction_attachment";
 
 const MIME_BY_EXT: Record<string, string> = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
@@ -18,6 +21,11 @@ const ALLOWED: Record<string, string[]> = {
   avatar: ["image/jpeg", "image/png", "image/webp"],
 };
 
+/** What is stored for each class (the server accepts the same list). */
+function storedAs(cls: FileClass): string[] {
+  return ALLOWED[cls] ?? ["application/pdf", "image/jpeg", "image/png"];
+}
+
 /** The type we will declare, from the browser's type or the extension. */
 export function mimeFor(file: { name: string; type?: string }): string | null {
   const t = (file.type || "").toLowerCase();
@@ -27,7 +35,8 @@ export function mimeFor(file: { name: string; type?: string }): string | null {
 }
 
 export function allowedFor(cls: FileClass): string[] {
-  return ALLOWED[cls] ?? ["application/pdf", "image/jpeg", "image/png"];
+  // Where only PDFs are kept, a photo is turned into a PDF (prepareFile).
+  return storedAs(cls).length === 1 ? ["application/pdf", "image/jpeg", "image/png"] : storedAs(cls);
 }
 
 export function acceptAttr(cls: FileClass): string {
@@ -39,10 +48,10 @@ export function acceptAttr(cls: FileClass): string {
 /** Client checks before sending (the server checks the bytes again). */
 export function fileError(file: { name: string; type?: string; size: number }, cls: FileClass): string | null {
   if (file.size === 0) return "The file is empty.";
-  if (file.size > MAX_FILE_BYTES) return "Files must be at most 5 MB.";
   const mime = mimeFor(file);
   const allowed = allowedFor(cls);
-  if (!mime || !allowed.includes(mime)) return allowed.length === 1 ? "Use a PDF file." : allowed.includes("image/webp") ? "Use a JPG, PNG or WebP image." : "Use a PDF, JPG or PNG file.";
+  if (!mime || !allowed.includes(mime)) return allowed.includes("image/webp") ? "Use a JPG, PNG or WebP image." : "Use a PDF, JPG or PNG file.";
+  if (file.size > (mime === "application/pdf" ? MAX_FILE_BYTES : MAX_PHOTO_BYTES)) return mime === "application/pdf" ? "PDFs must be at most 5 MB." : "This photo is too big. Use one under 30 MB.";
   return null;
 }
 
@@ -67,6 +76,44 @@ export async function shrinkPhoto(file: File, max = 1600): Promise<File> {
   } finally {
     bitmap?.close();
   }
+}
+
+/** A photo drawn on white as a JPEG, with its size in pixels. */
+async function photoJpeg(file: Blob, max: number): Promise<{ bytes: Uint8Array; width: number; height: number } | null> {
+  if (typeof createImageBitmap !== "function") return null;
+  let bitmap: ImageBitmap | undefined;
+  try {
+    bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    return blob && { bytes: new Uint8Array(await blob.arrayBuffer()), width: canvas.width, height: canvas.height };
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
+/** The file as it will be stored: big photos made smaller, photos as a PDF where only PDFs are kept. */
+export async function prepareFile(file: File | (Blob & { name: string }), cls: FileClass): Promise<File | (Blob & { name: string })> {
+  const mime = mimeFor(file);
+  const pdfOnly = storedAs(cls).length === 1;
+  if (mime === "application/pdf" || (!pdfOnly && file.size <= 1_500_000)) return file;
+  const base = file.name.replace(/\.[^.]*$/, "") || "photo";
+  const photo = await photoJpeg(file, 2000);
+  if (photo && pdfOnly) return new File([jpegToPdf(photo.bytes, photo.width, photo.height)], `${base}.pdf`, { type: "application/pdf" });
+  if (photo) return new File([photo.bytes as Uint8Array<ArrayBuffer>], `${base}.jpg`, { type: "image/jpeg" });
+  if (!pdfOnly && file.size <= MAX_FILE_BYTES) return file;
+  const problem = "This photo could not be read. Save it as a JPG or a PDF and try again.";
+  throw new ApiError("INVALID_FILE_TYPE", problem, 0, { file: problem });
 }
 
 export function sizeLabel(bytes: number | null | undefined): string {
@@ -94,9 +141,10 @@ export function uploadQuery(name: string, o: UploadOptions): string {
 }
 
 /** Uploads and validates a file; returns its file version id. */
-export async function uploadFile(file: File | Blob & { name: string }, o: UploadOptions): Promise<string> {
-  const problem = fileError(file, o.cls);
-  if (problem) throw new ApiError(file.size > MAX_FILE_BYTES ? "FILE_TOO_LARGE" : "INVALID_FILE_TYPE", problem, 0, { file: problem });
+export async function uploadFile(chosen: File | (Blob & { name: string }), o: UploadOptions): Promise<string> {
+  const problem = fileError(chosen, o.cls);
+  if (problem) throw new ApiError("INVALID_FILE_TYPE", problem, 0, { file: problem });
+  const file = await prepareFile(chosen, o.cls);
   let res: Response;
   try {
     res = await fetch(`${API_BASE}/files?${uploadQuery(file.name, o)}`, {

@@ -24,6 +24,7 @@ export function NavBar({ caps, reviews = 0, menu = false, onMenu }: { caps: Pick
             <Link
               key={t.href}
               href={t.href}
+              prefetch
               aria-current={active ? "page" : undefined}
               className={cx("press relative flex flex-col items-center justify-center gap-1 text-[12px] font-medium", active ? "text-primary" : "text-text-secondary")}
             >

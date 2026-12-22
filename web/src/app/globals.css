@@ -210,6 +210,8 @@ body {
 .appear { animation: appear 0.45s ease; }
 .rise { animation: rise 0.32s var(--ease-soft) backwards; }
 .slide-in { animation: slide-in 0.26s var(--ease-soft); }
+/* Only when a page takes a moment. */
+.going { animation: spin 1s linear infinite, appear 0.2s ease 0.15s backwards; }
 .ring-draw { animation: ring 0.7s var(--ease-soft); }
 
 @media (prefers-reduced-motion: reduce) {

@@ -43,6 +43,9 @@ const nextConfig: NextConfig = {
   // and the Rust API compresses its own JSON, so nothing is lost.
   compress: false,
   reactStrictMode: true,
+  // Pages carry no data (each screen asks the API itself), so an opened page
+  // can be shown again at once instead of being fetched from the server.
+  experimental: { staleTimes: { dynamic: 300, static: 300 } },
   turbopack: {
     rules: {
       "*.css": {

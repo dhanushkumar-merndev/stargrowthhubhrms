@@ -93,7 +93,7 @@ describe("dashboard helpers", () => {
     expect(activeHref("/requestsx", workspace)).toBeNull();
     const all = Object.values(navFor(caps(ctx("admin")))).flat();
     expect(activeHref("/attendance/outdoor", all)).toBe("/approvals");
-    expect(activeHref("/payroll/p1", all)).toBe("/payroll/uploads");
+    expect(activeHref("/payroll/uploads", all)).toBe("/payroll");
     expect(placeName("/admin/teams", all)).toBe("More tools");
     expect(placeName("/settings", workspace)).toBe("Settings");
   });
@@ -255,6 +255,24 @@ describe("sidebar", () => {
     expect(within(menu).getByRole("link", { name: "Payslips" })).toHaveAttribute("href", "/salary");
     expect(within(menu).getByRole("button", { name: "Close menu" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("navigation", { name: "Menu" })).not.toBeInTheDocument();
+  });
+  it("on phones the menu closes when the page already open is tapped, and on Back", async () => {
+    path = "/employees";
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")) });
+    wrap(<Gate>people page</Gate>);
+    await screen.findByText("people page");
+    const open = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+      return screen.getByRole("navigation", { name: "Menu" });
+    };
+    const people = within(await open()).getByRole("link", { name: "People" });
+    people.addEventListener("click", (e) => e.preventDefault());
+    await userEvent.click(people);
+    expect(screen.queryByRole("navigation", { name: "Menu" })).not.toBeInTheDocument();
+    expect(screen.getByText("people page").closest("[inert]")).toBeNull();
+    await open();
+    act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
     expect(screen.queryByRole("navigation", { name: "Menu" })).not.toBeInTheDocument();
   });
   it("print pages have no sidebar", async () => {

@@ -29,7 +29,9 @@ import { stateOf } from "@/lib/requests";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { FilePicker, FileViewer } from "../files";
-import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, SectionCard, Sheet, StatusChip, TextArea, TextField } from "../ui";
+import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, SectionCard, Sheet, StatusChip, LinkTabs, TextArea, TextField } from "../ui";
+import type { MonthSummary } from "./employee-month";
+import { MonthPay, PAYROLL_PAGES, payOf } from "./month-pay";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const PENDING = ["draft", "submitted", "under_review", "returned"];
@@ -107,6 +109,7 @@ export function MySalary() {
           </div>
         )}
         <div className="flex flex-col gap-4 lg:order-2">
+          <MonthPay />
           <SalaryCard s={q.data} />
           <Link href="/salary/bank-details" className="inline-flex min-h-12 items-center justify-center rounded-button border border-border font-semibold text-primary">
             {req ? "Edit bank change request" : q.data.profile?.account_last4 ? "Change bank account" : "Add bank account"}
@@ -278,6 +281,8 @@ interface UploadRow {
   version: number;
   employee: { id: string; code: string; name: string };
   published_at: string | null;
+  /** The amount paid; missing from a server that is not updated yet. */
+  net_amount?: number | string | null;
   current_file_version_id: string | null;
   versions: { id: string; version_no: number; state: string; size_bytes: number | null; filename: string | null; created_at: string; published_at: string | null; validation_error: string | null; replace_reason: string | null }[];
 }
@@ -348,6 +353,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
   const [reason, setReason] = useState("");
   const [uploaded, setUploaded] = useState<{ versionId: string; slip: UploadRow } | null>(null);
   const [preview, setPreview] = useState<{ id: string; title: string } | null>(null);
+  const [change, setChange] = useState<{ row: UploadRow; what: "edit" | "delete" } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -359,13 +365,15 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
     setAmount("");
     setReason("");
   };
-  const amountError = amount.trim() && !/^\d{1,9}(\.\d{1,2})?$/.test(amount.replace(/,/g, "").trim()) ? "Enter an amount like 45000 or 45000.50." : null;
+  const amountError = amountProblem(amount);
+  const worked = useRpc<MonthSummary>(uploaded && emp ? "get_month_summary" : null, { p_employee_id: emp?.id, p_month: `${month}-01` }).data;
+  const workedOut = worked ? payOf(worked) : null;
   const upload = async () => {
     setError(null);
     setNotice(null);
     if (!emp) return setError("Choose an employee.");
     if (!/^\d{4}-\d{2}$/.test(month)) return setError("Choose the salary month.");
-    if (!file) return setProblem("Choose the payslip PDF.");
+    if (!file) return setProblem("Choose the payslip file.");
     if (problem) return;
     setBusy(true);
     try {
@@ -401,10 +409,16 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
       setBusy(false);
     }
   };
+  const changed = (text: string) => async () => {
+    setChange(null);
+    setNotice(text);
+    await recent.mutate();
+  };
   return (
     <>
-      <PageTitle title="Payslip uploads" back="/workspace" />
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
+      <PageTitle title="Payroll" back="/home" />
+      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page pt-0">
+        <LinkTabs label="Payroll" tabs={PAYROLL_PAGES} current="/payroll/uploads" />
         {notice && <Banner tone="success">{notice}</Banner>}
         <SectionCard>
           <div className="flex flex-col gap-3">
@@ -433,7 +447,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
                   cls="payslip"
                   file={file}
                   error={problem}
-                  hint="PDF up to 5 MB. It stays private until you publish it."
+                  hint="PDF or photo. It stays private until you publish it."
                   onChange={(x, p) => {
                     setFile(x);
                     setProblem(p);
@@ -452,6 +466,16 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
                   Preview
                 </Button>
                 <TextField label="Amount paid (optional)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={amountError} />
+                {workedOut != null && (
+                  <div className="flex flex-wrap items-center gap-x-3 text-body-md text-text-secondary">
+                    <span>
+                      From days worked: <strong className="text-text">{money(workedOut)}</strong>
+                    </span>
+                    <Button variant="text" type="button" onClick={() => setAmount(String(workedOut))}>
+                      Use this amount
+                    </Button>
+                  </div>
+                )}
                 {uploaded.slip.current_file_version_id && (
                   <TextArea label="Reason for replacing the published payslip" value={reason} onChange={setReason} maxLength={500} />
                 )}
@@ -468,7 +492,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
           </div>
         </SectionCard>
 
-        <h2 className="text-title-sm font-semibold">Recent uploads</h2>
+        <h2 className="text-title-sm font-semibold">Payslips added</h2>
         {recent.error ? (
           <ErrorState message={msg(recent.error, "Could not load uploads.")} onRetry={() => recent.mutate()} />
         ) : !recent.data ? (
@@ -480,13 +504,14 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
             {recent.data.rows.map((r) => {
               const latest = r.versions[0];
               return (
-                <li key={r.payslip_id} className="flex items-center gap-3 panel p-4 sm:p-card">
-                  <div className="min-w-0 flex-1">
+                <li key={r.payslip_id} className="flex flex-wrap items-center gap-x-3 panel p-4 sm:p-card">
+                  <div className="min-w-[200px] flex-1">
                     <p className="truncate font-semibold">
                       {r.employee.name} <span className="font-normal text-text-secondary">· {r.employee.code}</span>
                     </p>
                     <p className="text-body-sm text-text-secondary">
                       {monthLabel(r.salary_month)} · {r.published_at ? "Published" : "Not published"}
+                      {r.net_amount != null ? ` · ${money(r.net_amount)}` : ""}
                       {latest?.state === "rejected" && latest.validation_error ? ` · ${latest.validation_error}` : ""}
                     </p>
                   </div>
@@ -495,14 +520,124 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
                       Open
                     </Button>
                   )}
+                  {r.current_file_version_id && (
+                    <Button variant="text" aria-label={`Edit ${r.employee.name}, ${monthLabel(r.salary_month)}`} onClick={() => setChange({ row: r, what: "edit" })}>
+                      Edit
+                    </Button>
+                  )}
+                  {(r.current_file_version_id || r.versions.some((v) => v.state === "validated" || v.state === "superseded")) && (
+                    <Button variant="text" className="text-error" aria-label={`Delete ${r.employee.name}, ${monthLabel(r.salary_month)}`} onClick={() => setChange({ row: r, what: "delete" })}>
+                      Delete
+                    </Button>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
       </div>
+      {change &&
+        (change.what === "edit" ? (
+          <EditPayslipSheet row={change.row} onClose={() => setChange(null)} onSaved={changed("Payslip updated.")} />
+        ) : (
+          <DeletePayslipSheet row={change.row} onClose={() => setChange(null)} onSaved={changed("Payslip deleted.")} />
+        ))}
       {preview && <FileViewer versionId={preview.id} title={preview.title} onClose={() => setPreview(null)} />}
     </>
+  );
+}
+
+const amountProblem = (v: string) => (v.trim() && !/^\d{1,9}(\.\d{1,2})?$/.test(v.replace(/,/g, "").trim()) ? "Enter an amount like 45000 or 45000.50." : null);
+const staleText = (x: unknown, fallback: string) => (x instanceof ApiError && x.code === "STALE_VERSION" ? "Someone changed this payslip. Close this, reload the page and try again." : msg(x, fallback));
+
+/** Corrects a payslip: the amount, the file, or both. */
+function EditPayslipSheet({ row, onClose, onSaved }: { row: UploadRow; onClose: () => void; onSaved: () => Promise<void> }) {
+  const before = row.net_amount == null ? "" : String(row.net_amount);
+  const [amount, setAmount] = useState(before);
+  const [file, setFile] = useState<File | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const bad = amountProblem(amount);
+    if (bad || problem) return;
+    const newAmount = amount.trim() !== before;
+    if (!file && !newAmount) return setError("Nothing changed.");
+    if (file && reason.trim().length < 3) return setError("Say why the file is replaced.");
+    setBusy(true);
+    setError(null);
+    try {
+      if (file) {
+        const id = await uploadFile(file, { cls: "payslip", ownerEmployeeId: row.employee.id, salaryMonth: row.salary_month });
+        await rpc("publish_payslip", { p_file_version_id: id, p_reason: reason.trim(), p_expected_version: row.version });
+      }
+      if (newAmount) await rpc("set_payslip_amount", { p_employee_id: row.employee.id, p_salary_month: row.salary_month, p_net_amount: amount.trim() ? Number(amount.replace(/,/g, "").trim()) : null });
+      await onSaved();
+    } catch (x) {
+      setError(staleText(x, "Could not save the payslip."));
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={`Edit payslip · ${row.employee.name}`} onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        {error && <Banner>{error}</Banner>}
+        <p className="text-body-md text-text-secondary">{monthLabel(row.salary_month)}</p>
+        <TextField label="Amount paid" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={amountProblem(amount)} />
+        <FilePicker
+          label="New file (only if the file is wrong)"
+          cls="payslip"
+          file={file}
+          error={problem}
+          onChange={(x, p) => {
+            setFile(x);
+            setProblem(p);
+          }}
+        />
+        {file && <TextArea label="Why is the file replaced?" value={reason} onChange={setReason} maxLength={500} />}
+        <Button busy={busy} onClick={save}>
+          Save
+        </Button>
+      </div>
+    </Sheet>
+  );
+}
+
+function DeletePayslipSheet({ row, onClose, onSaved }: { row: UploadRow; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const remove = async () => {
+    if (reason.trim().length < 3) return setError("Say why it is deleted.");
+    setBusy(true);
+    setError(null);
+    try {
+      await rpc("remove_payslip", { p_payslip_id: row.payslip_id, p_reason: reason.trim(), p_expected_version: row.version });
+      await onSaved();
+    } catch (x) {
+      setError(staleText(x, "Could not delete the payslip."));
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title="Delete this payslip?" onClose={onClose}>
+      <div className="flex flex-col gap-3">
+        {error && <Banner>{error}</Banner>}
+        <p className="text-body-md">
+          {row.employee.name} · {monthLabel(row.salary_month)}. The file is deleted for good and {row.employee.name} can no longer open it. You can add a new one.
+        </p>
+        <TextArea label="Reason" value={reason} onChange={setReason} maxLength={300} />
+        <div className="flex gap-2">
+          <Button variant="outlined" className="flex-1" onClick={onClose}>
+            Keep it
+          </Button>
+          <Button variant="danger" className="flex-1" busy={busy} onClick={remove}>
+            Delete
+          </Button>
+        </div>
+      </div>
+    </Sheet>
   );
 }
 
@@ -569,7 +704,7 @@ export function UploadDocumentSheet({ cls, ownerEmployeeId, askDate, titleMax = 
   const save = async () => {
     const te = documentTitleError(title, titleMax);
     setTitleErr(te);
-    if (!file) setProblem("Choose a PDF.");
+    if (!file) setProblem("Choose a PDF or a photo.");
     if (te || !file || problem) return;
     if (askDate && (!date || date > today)) return setError("Choose a date that is not in the future.");
     setBusy(true);
@@ -594,7 +729,7 @@ export function UploadDocumentSheet({ cls, ownerEmployeeId, askDate, titleMax = 
           cls={cls}
           file={file}
           error={problem}
-          hint="PDF up to 5 MB."
+          hint="PDF or photo."
           onChange={(x, p) => {
             setFile(x);
             setProblem(p);

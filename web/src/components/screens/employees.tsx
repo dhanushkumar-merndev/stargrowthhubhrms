@@ -47,6 +47,7 @@ import { withReauth } from "../reauth";
 import { SignInShare } from "../sign-in-share";
 import { type Saved, Select, SheetForm, activeOpts, useAction } from "../forms";
 import { EmployeeMonth } from "./employee-month";
+import { MonthPay } from "./month-pay";
 import { type DocItem, DocumentList, RemoveSheet, RenameSheet, SalaryCard, UploadDocumentSheet } from "./payroll";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -90,11 +91,12 @@ export function EmployeesList({ initial = {} }: { initial?: { q?: string; status
   }, [search]);
   const list = useRpc<Paged<EmployeeRow>>(context ? "list_employees" : null, { p_search: q || null, p_status: status, p_team_id: null, p_department_id: null, p_limit: PAGE, p_offset: offset });
   const total = list.data?.total ?? 0;
+  const router = useRouter();
   return (
     <>
       <PageTitle
         title="People"
-        back="/workspace"
+        back="/home"
         action={
           c.canProvision ? (
             <Link href="/employees/new" className="press inline-flex min-h-11 items-center gap-1.5 rounded-button bg-primary px-4 text-[15px] font-semibold text-white hover:bg-primary-deep">
@@ -149,14 +151,14 @@ export function EmployeesList({ initial = {} }: { initial?: { q?: string; status
                 const st = employeeStatus(r.status);
                 return (
                   <li key={r.id}>
-                    <Link href={`/employees/${r.id}`} className={cx(DIRECTORY, "press px-4 py-3 hover:bg-background sm:px-5")}>
+                    <Link href={`/employees/${r.id}`} onPointerEnter={() => router.prefetch(`/employees/${r.id}`)} className={cx(DIRECTORY, "press px-4 py-3 hover:bg-background sm:px-5")}>
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <Avatar name={r.name} versionId={r.avatar_file_version_id} />
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{r.name}</p>
                           <p className="truncate text-body-md text-text-secondary">
                             {r.code}
-                            <span className="lg:hidden">{[null, r.designation, r.team?.name].filter((x) => x !== undefined && x !== "").join(" · ")}</span>
+                            <span className="lg:hidden">{[r.designation, r.team?.name].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
                           </p>
                         </div>
                       </div>
@@ -552,11 +554,12 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
             ) : (
               <SalaryCard s={salary.data} editable={salary.data.can_edit !== false && (!self || c.isAdmin)} onEdit={() => setSheet("salary")} />
             )}
+            <MonthPay key={salary.data?.profile?.updated_at ?? ""} employeeId={id} now={now} />
             <SectionCard>
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-title-sm font-semibold">Payslips</h2>
                 <Link href="/payroll/uploads" className="font-semibold text-primary">
-                  Upload
+                  Add, edit or delete
                 </Link>
               </div>
               {!files.data ? (
