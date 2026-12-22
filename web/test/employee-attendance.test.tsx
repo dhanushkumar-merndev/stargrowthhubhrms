@@ -4,7 +4,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmployeeMonth, type MonthSummary } from "@/components/screens/employee-month";
 import type { DayRow } from "@/lib/attendance";
-import { fail, mockFetch, ok } from "./helpers";
+import { ctx, fail, mockFetch, ok } from "./helpers";
 
 const summary: MonthSummary = {
   month: "2026-11-01", counted_to: "2026-11-14", days_in_month: 30,
@@ -178,12 +178,58 @@ describe("Employee attendance dashboard", () => {
     await screen.findByRole("list", { name: "Daily attendance records" });
     expect(within(screen.getByRole("listitem", { name: "Wed, 11 Nov" })).getByText("4:25 AM")).toBeInTheDocument();
     const absent = within(screen.getByRole("listitem", { name: "Tue, 10 Nov" }));
-    expect(absent.getByText("Absent")).toBeInTheDocument();
+    expect(absent.getByText("Unpaid leave")).toBeInTheDocument();
     expect(absent.getAllByText("—").length).toBeGreaterThanOrEqual(2);
     const wfh = within(screen.getByRole("listitem", { name: "Mon, 9 Nov" }));
     expect(wfh.getByText("Work from home")).toBeInTheDocument();
     expect(wfh.queryByText("10:00 AM")).toBeNull();
     expect(wfh.getByText("8h 30m")).toBeInTheDocument();
+  });
+
+  it("HR changes a day's times, marks a missed day as leave and takes leave back", async () => {
+    const user = userEvent.setup();
+    const calls = mockFetch({
+      ...routes([
+        day("2026-11-11"),
+        day("2026-11-10", { status: "absent", effective_in_at: null, effective_out_at: null }),
+        day("2026-11-09", { status: "leave", leave_slots: 3, leave_category: "medical", effective_in_at: null, effective_out_at: null, leave_request: { id: "r1", state: "approved", category: "medical", name: "Medical leave" } } as Partial<DayRow>),
+      ]),
+      "/rpc/get_session_context": () => ok(ctx("hr")),
+      "/rpc/list_leave_types": () => ok([{ id: "pl", name: "Paid leave" }]),
+      "/rpc/set_attendance_day": () => ok({}),
+      "/rpc/record_leave": () => ok({}),
+      "/rpc/remove_leave": () => ok({}),
+    });
+    wrap(<EmployeeMonth employeeId="e2" today="2026-11-14" canSeePay canEdit />);
+    await user.click(await screen.findByRole("button", { name: "Change times on Wed, 11 Nov" }));
+    let sheet = within(screen.getByRole("dialog", { name: "Change Wed, 11 Nov" }));
+    expect(sheet.getByLabelText("Punch in")).toHaveValue("09:55");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    expect(sheet.getByText("Give a reason.")).toBeInTheDocument();
+    await user.type(sheet.getByLabelText("Reason"), "Machine was off");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Wed, 11 Nov changed.")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/set_attendance_day")!.body).toEqual({ p_employee_id: "e2", p_date: "2026-11-11", p_in_time: "09:55", p_out_time: "18:30", p_reason: "Machine was off" });
+
+    await user.click(await screen.findByRole("button", { name: "Mark leave on Tue, 10 Nov" }));
+    sheet = within(screen.getByRole("dialog", { name: "Add leave" }));
+    await user.selectOptions(await sheet.findByLabelText("Kind of leave"), "pl");
+    await user.type(sheet.getByLabelText("Reason"), "Told us by phone");
+    await user.click(sheet.getByRole("button", { name: "Save leave" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/record_leave")?.body).toEqual({ p_employee_id: "e2", p_leave_type_id: "pl", p_start_date: "2026-11-10", p_end_date: "2026-11-10", p_half: null, p_reason: "Told us by phone" }));
+
+    await user.click(await screen.findByRole("button", { name: "Remove leave on Mon, 9 Nov" }));
+    sheet = within(screen.getByRole("dialog", { name: "Remove medical leave?" }));
+    await user.type(sheet.getByLabelText("Reason"), "Came to work");
+    await user.click(sheet.getByRole("button", { name: "Remove leave" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/remove_leave")?.body).toEqual({ p_request_id: "r1", p_reason: "Came to work" }));
+  });
+
+  it("nobody else sees a way to change a day", async () => {
+    mockFetch(routes());
+    wrap(dashboard());
+    await screen.findByRole("list", { name: "Daily attendance records" });
+    expect(screen.queryByRole("button", { name: /Change times|Mark leave|Add leave|Remove leave/ })).toBeNull();
   });
 
   it("does not show payroll amounts when pay access is unavailable", async () => {

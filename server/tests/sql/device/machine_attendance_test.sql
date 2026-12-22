@@ -57,6 +57,9 @@ select pg_temp.assert(not ((pg_temp.r(:vikram, '2026-10-01')).calc).is_late, 'in
 select pg_temp.assert(((pg_temp.r(:vikram, '2026-10-02')).calc).is_late, 'intern 14:40 is late');
 
 -- ------------------------------------------------------------- month
+-- This company chose "4 late days cut 1 day".
+insert into hrms.pay_rules (org_id, from_month, late_rule) values (:org, date '2000-01-01', 'four_lates')
+on conflict (org_id, from_month) do update set late_rule = excluded.late_rule;
 create function pg_temp.m(p_emp uuid) returns jsonb language sql as $$
   select d.summary from hrms.month_deductions('00000000-0000-4000-8000-000000000001', array[p_emp], '2026-10-01', now()) d;
 $$;

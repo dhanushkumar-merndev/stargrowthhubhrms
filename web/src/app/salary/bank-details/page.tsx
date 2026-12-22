@@ -1,7 +1,6 @@
-import { BankDetails } from "@/components/screens/payroll";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Bank account · HRMS" };
-
+// HR and Admin change bank accounts (People → Pay); old links land on Payslips.
 export default function Page() {
-  return <BankDetails />;
+  redirect("/salary");
 }

@@ -9,6 +9,19 @@ export interface Ref {
   name: string;
 }
 
+/** How someone works for the company. */
+export const EMPLOYMENT: Record<string, string> = { employee: "Employee", intern: "Intern", contract: "Contract" };
+
+/** Work facts HR keeps besides team, office and shift. */
+export interface WorkFacts {
+  employment_type?: string | null;
+  university?: string | null;
+  student_no?: string | null;
+  end_date?: string | null;
+  /** Six months after joining. */
+  review_date?: string | null;
+}
+
 export interface PrivateDetails {
   personal_email: string | null;
   personal_phone: string | null;
@@ -19,7 +32,7 @@ export interface PrivateDetails {
   version: number;
 }
 
-export interface Profile {
+export interface Profile extends WorkFacts {
   id: string;
   code: string;
   name: string;
@@ -137,7 +150,8 @@ export function money(n: number | string | null | undefined, currency = "INR"): 
   const v = typeof n === "string" ? Number(n) : n;
   if (v == null || !Number.isFinite(v)) return "—";
   if (currency !== "INR") return `${currency} ${v.toLocaleString("en-IN")}`;
-  return INR.format(v);
+  // Whole rupees as they are, otherwise always two places: ₹47,332.90.
+  return Number.isInteger(v) ? INR.format(v) : INR.format(v).replace(/\.(\d)$/, ".$10");
 }
 
 /** "November 2026" from "2026-11-01". */
@@ -673,7 +687,17 @@ export interface NewEmployeeForm {
   business_email: string;
   business_phone: string;
   device_pin: string;
+  employment_type: string;
+  university: string;
+  student_no: string;
+  end_date: string;
+  monthly_salary: string;
 }
+
+export const NEW_EMPLOYEE: NewEmployeeForm = {
+  employee_code: "", full_name: "", join_date: "", team_id: "", office_id: "", shift_id: "", department_id: "", role: "member",
+  designation: "", business_email: "", business_phone: "", device_pin: "", employment_type: "employee", university: "", student_no: "", end_date: "", monthly_salary: "",
+};
 
 export const normalizeCode = (s: string) => s.toUpperCase().replace(/\s/g, "");
 
@@ -692,6 +716,8 @@ export function newEmployeeErrors(f: NewEmployeeForm, isAdmin: boolean): Partial
   if (f.business_email.trim() && !EMAIL.test(f.business_email.trim())) e.business_email = "Enter a valid email.";
   if (f.business_phone.trim() && !/^\+?[\d\s-]{7,20}$/.test(f.business_phone.trim())) e.business_phone = "Enter a valid phone number.";
   if (f.device_pin.trim() && !/^\d{1,9}$/.test(f.device_pin.trim())) e.device_pin = "Machine PINs are 1–9 digits.";
+  if (f.end_date && f.end_date < f.join_date) e.end_date = "The last day is before the join date.";
+  if (f.monthly_salary.trim() && !parseAmount(f.monthly_salary)) e.monthly_salary = "Enter the monthly salary, like 25000.";
   return e;
 }
 
@@ -711,6 +737,10 @@ export function provisionPayload(f: NewEmployeeForm) {
   if (f.designation.trim()) after.designation = f.designation.trim();
   if (f.business_email.trim()) after.business_email = f.business_email.trim();
   if (f.business_phone.trim()) after.business_phone = f.business_phone.trim();
+  if (f.employment_type && f.employment_type !== "employee") after.employment_type = f.employment_type;
+  if (f.employment_type === "intern" && f.university.trim()) after.university = f.university.trim();
+  if (f.employment_type === "intern" && f.student_no.trim()) after.student_no = f.student_no.trim();
+  if (f.end_date) after.end_date = f.end_date;
   return { fields, after, device_pin: f.device_pin.trim() || null };
 }
 

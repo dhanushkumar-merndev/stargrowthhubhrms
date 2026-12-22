@@ -1,7 +1,6 @@
-import { Directory } from "@/components/screens/people";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "People · HRMS" };
-
-export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; team?: string; page?: string }> }) {
-  return <Directory initial={await searchParams} />;
+// The old staff directory; People (for HR and Admin) replaced it.
+export default function Page() {
+  redirect("/home");
 }

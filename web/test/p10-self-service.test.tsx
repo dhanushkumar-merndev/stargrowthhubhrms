@@ -130,16 +130,16 @@ describe("own attendance export rows", () => {
     );
     expect(rows[0]).toEqual(ATTENDANCE_HEADER);
     expect(rows[1]).toEqual(["2026-11-03", "Present", "10:05", "18:35", 8.5, 8.5, 0, "", ""]);
-    expect(rows[2]).toEqual(["2026-11-04", "Present · late", "10:05", "18:35", 4, 8.5, 4.5, 21, "PM leave"]);
+    expect(rows[2]).toEqual(["2026-11-04", "Present · late", "10:05", "18:35", 4, 8.5, 4.5, 21, "Afternoon shift off"]);
     expect(rows).toHaveLength(5); // header, 2 days, blank, totals
     expect(rows[3]).toEqual([]);
-    expect(rows[4].slice(0, 2)).toEqual(["Total", "2 present · 1 late · 1 absent"]);
+    expect(rows[4].slice(0, 2)).toEqual(["Total", "2 present · 1 late · 1 unpaid leave"]);
     expect(rows[4][4]).toBe(12.5);
   });
 
   it("shows blanks for missing punches and never negative hours", () => {
     const [, r] = attendanceRows([day({ status: "absent", effective_in_at: null, effective_out_at: null, credited_seconds: -5, shortfall_seconds: 30600 })], totals, "2026-11-14");
-    expect(r.slice(0, 5)).toEqual(["2026-11-03", "Absent", "", "", 0]);
+    expect(r.slice(0, 5)).toEqual(["2026-11-03", "Unpaid leave", "", "", 0]);
   });
 
   it("parses the month query strictly", () => {

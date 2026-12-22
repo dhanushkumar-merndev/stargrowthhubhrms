@@ -16,7 +16,6 @@ import {
   ORDINAL,
   actionLabel,
   auditCursor,
-  bytesLabel,
   changeLines,
   dayCount,
   leaveTypeArgs,
@@ -27,17 +26,15 @@ import {
   satLabel,
   satWeeks,
   sheetId,
-  storagePercent,
   unitsOf,
 } from "@/lib/admin";
 import { dayLabel, todayIn } from "@/lib/attendance";
 import type { LeaveType } from "@/lib/leave";
 import type { EmployeeRow, OrgStructure } from "@/lib/people";
-import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { type Saved, Select, SheetForm, Toggle, activeOpts, useAction } from "../forms";
-import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, StatusChip, TextArea, TextField, cx } from "../ui";
+import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, StatusChip, TextArea, TextField } from "../ui";
 import { EmployeePicker } from "./payroll";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -92,6 +89,8 @@ interface Policy {
   carry_cap_units: number | null;
   carry_expiry_months: number | null;
   prorata: boolean;
+  /** One share each month instead of all days at the start. */
+  monthly?: boolean;
   state: "draft" | "published" | string;
   published_at: string | null;
 }
@@ -102,13 +101,11 @@ function PolicyPanel({ year: thisYear }: { year: number }) {
   const types = useRpc<LeaveType[]>("list_leave_types", { p_include_inactive: false });
   const [edit, setEdit] = useState<{ type: LeaveType; policy?: Policy } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const pub = useAction();
   const paid = (types.data ?? []).filter((t) => t.paid);
   return (
     <>
       <Select label="Leave year" value={String(year)} onChange={(v) => setYear(Number(v))} options={[thisYear - 1, thisYear, thisYear + 1].map((y) => ({ value: String(y), label: String(y) }))} />
       {notice && <Banner tone="success">{notice}</Banner>}
-      {pub.error && <Banner>{pub.error}</Banner>}
       <State q={q}>
         {paid.length === 0 ? (
           <EmptyState art="leave" title="No paid leave types" body="Add a paid leave type first." />
@@ -125,33 +122,14 @@ function PolicyPanel({ year: thisYear }: { year: number }) {
                 </div>
                 {p && (
                   <>
-                    <KeyValue k="Per year" v={days(p.annual_units)} />
+                    <KeyValue k="Per year" v={`${days(p.annual_units)}${p.monthly ? ", 1 share each month" : ""}`} />
                     <KeyValue k="Carry forward" v={p.carry_cap_units ? `Up to ${days(p.carry_cap_units)}${p.carry_expiry_months ? `, used within ${p.carry_expiry_months} months` : ""}` : "None"} />
                     <KeyValue k="New joiners" v={p.prorata ? "Pro-rata from joining" : "Full amount"} />
                   </>
                 )}
-                {p?.state !== "published" && (
-                  <div className="flex gap-4">
-                    <Button variant="text" onClick={() => setEdit({ type: t, policy: p })}>
-                      {p ? "Edit" : "Set entitlement"}
-                    </Button>
-                    {p && (
-                      <Button
-                        variant="text"
-                        busy={pub.busy}
-                        onClick={() =>
-                          pub.run(async () => {
-                            await rpc("publish_leave_policy", { p_policy_id: p.id });
-                            setNotice(`${t.name} for ${year} published. Balances are credited now.`);
-                            void q.mutate();
-                          }, "Could not publish.")
-                        }
-                      >
-                        Publish
-                      </Button>
-                    )}
-                  </div>
-                )}
+                <Button variant="text" onClick={() => setEdit({ type: t, policy: p })}>
+                  {p ? "Change" : "Set days"}
+                </Button>
               </SectionCard>
             );
           })
@@ -165,7 +143,7 @@ function PolicyPanel({ year: thisYear }: { year: number }) {
           onClose={() => setEdit(null)}
           onSaved={async () => {
             setEdit(null);
-            setNotice("Draft saved. Publish it to credit balances.");
+            setNotice(`${edit.type.name} for ${year} saved. Everyone's balance is up to date.`);
             void q.mutate();
           }}
         />
@@ -181,12 +159,13 @@ function PolicySheet({ type, policy, year, onClose, onSaved }: { type: LeaveType
     carry_expiry_months: policy?.carry_expiry_months != null ? String(policy.carry_expiry_months) : "",
     prorata: policy?.prorata ?? true,
   });
+  const [monthly, setMonthly] = useState(policy?.monthly ?? type.attachment_class !== "medical");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const a = useAction();
   return (
     <SheetForm
       title={`${type.name} · ${year}`}
-      submit="Save draft"
+      submit="Save"
       busy={a.busy}
       error={a.error}
       onClose={onClose}
@@ -195,14 +174,16 @@ function PolicySheet({ type, policy, year, onClose, onSaved }: { type: LeaveType
         setErrors(e);
         if (Object.keys(e).length) return;
         a.run(async () => {
-          await rpc("save_leave_policy", {
+          const saved = await rpc<{ id: string; state: string }>("save_leave_policy", {
             p_leave_type_id: type.id,
             p_leave_year: year,
             p_annual_units: unitsOf(f.annual_days),
             p_carry_cap_units: f.carry_cap_days.trim() ? unitsOf(f.carry_cap_days) : null,
             p_carry_expiry_months: f.carry_expiry_months.trim() ? Number(f.carry_expiry_months) : null,
             p_prorata: f.prorata,
+            p_monthly: monthly,
           });
+          if (saved.state === "draft") await rpc("publish_leave_policy", { p_policy_id: saved.id });
           await onSaved();
         }, "Could not save.");
       }}
@@ -210,6 +191,7 @@ function PolicySheet({ type, policy, year, onClose, onSaved }: { type: LeaveType
       <TextField label="Days per year" inputMode="decimal" value={f.annual_days} onChange={(e) => setF({ ...f, annual_days: e.target.value })} error={errors.annual_days ?? a.fields.annual_units} hint="Half days allowed, like 12 or 7.5." />
       <TextField label="Carry forward up to (days, optional)" inputMode="decimal" value={f.carry_cap_days} onChange={(e) => setF({ ...f, carry_cap_days: e.target.value })} error={errors.carry_cap_days} />
       <TextField label="Carried days expire after (months, optional)" inputMode="numeric" value={f.carry_expiry_months} onChange={(e) => setF({ ...f, carry_expiry_months: e.target.value })} error={errors.carry_expiry_months} />
+      {(!policy || policy.state === "draft") && <Toggle label="Give one share each month" checked={monthly} onChange={setMonthly} hint="Off: all days can be used from the start of the year." />}
       <Toggle label="Pro-rata for people who join during the year" checked={f.prorata} onChange={(v) => setF({ ...f, prorata: v })} />
     </SheetForm>
   );
@@ -253,6 +235,7 @@ function HolidayPanel({ year: thisYear, today }: { year: number; today: string }
   const [notice, setNotice] = useState<string | null>(null);
   const a = useAction();
   const h = q.data;
+  const [removing, setRemoving] = useState<string | null>(null);
   const drafts = (h?.holidays ?? []).filter((x) => x.state === "draft");
   const open = (sugg.data?.suggestions ?? []).filter((s) => s.state === "new" || s.state === "pending" || (!s.existing_holiday && s.state !== "dismissed" && s.state !== "added"));
   const act = (fn: () => Promise<unknown>, done: string) =>
@@ -313,6 +296,19 @@ function HolidayPanel({ year: thisYear, today }: { year: number; today: string }
                         </Button>
                       </>
                     )}
+                    {h.can_manage && x.state === "published" && x.date.slice(0, 10) > today && (
+                      <Button
+                        variant="text"
+                        className="text-error"
+                        busy={a.busy && removing === x.id}
+                        onClick={() => {
+                          if (removing !== x.id) return setRemoving(x.id);
+                          void act(() => rpc("remove_holiday", { p_id: x.id }), `${x.name} removed. It is a working day again.`);
+                        }}
+                      >
+                        {removing === x.id ? "Yes, remove" : "Remove"}
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -347,7 +343,7 @@ function HolidayPanel({ year: thisYear, today }: { year: number; today: string }
           onClose={() => setEdit(null)}
           onSaved={async () => {
             setEdit(null);
-            setNotice("Saved as a draft. Publish to add it to schedules.");
+            setNotice("Holiday saved.");
             void q.mutate();
           }}
         />
@@ -375,7 +371,7 @@ function HolidaySheet({ holiday, year, today, offices, onClose, onSaved }: { hol
   return (
     <SheetForm
       title={holiday ? "Edit holiday" : "Add holiday"}
-      submit="Save draft"
+      submit="Save"
       busy={a.busy}
       error={a.error}
       onClose={onClose}
@@ -383,7 +379,8 @@ function HolidaySheet({ holiday, year, today, offices, onClose, onSaved }: { hol
         if (!date || !date.startsWith(String(year))) return a.setError(`Choose a date in ${year}.`);
         if (name.trim().length < 2) return a.setError("Give the holiday a name.");
         a.run(async () => {
-          await rpc("save_holiday", { p_id: holiday?.id ?? null, p_date: date, p_name: name.trim(), p_office_id: office || null, p_expected_version: holiday?.version ?? null });
+          const saved = await rpc<{ id: string }>("save_holiday", { p_id: holiday?.id ?? null, p_date: date, p_name: name.trim(), p_office_id: office || null, p_expected_version: holiday?.version ?? null });
+          await rpc("publish_holidays", { p_ids: [saved.id] });
           await onSaved();
         }, "Could not save the holiday.");
       }}
@@ -953,7 +950,7 @@ export function AnnouncementNew() {
   const [sent, setSent] = useState<number | null>(null);
   const a = useAction();
   return (
-    <Page title="Announcement" back="/workspace">
+    <Page title="Announcement" back="/action">
       {sent != null ? (
         <>
           <Banner tone="success">Sent to {sent} {sent === 1 ? "person" : "people"}.</Banner>
@@ -1001,109 +998,3 @@ export function AnnouncementNew() {
 
 /* ───────────────────────── Workspace ───────────────────────── */
 
-interface Workspace {
-  scope: "organization" | "team" | string;
-  pending_reviews: number;
-  unassigned_reviews: number;
-  missed_punches_7d: number;
-  team_today: { total: number; on_time: number; late: number; not_yet_in: number; out_of_office: number };
-  storage?: { budget_bytes: number; used_bytes: number; reserved_bytes: number };
-  admin_tasks: { label?: string; title?: string; href?: string; count?: number }[];
-  week: { from: string; to: string; totals: { present_days: number; absent_days: number; late_days: number; leave_days: number; wfh_days: number; outside_days: number; shortfall_seconds: number } };
-}
-
-function Stat({ label, value, tone, href }: { label: string; value: number | string; tone?: "error" | "warning"; href?: string }) {
-  const inner = (
-    <>
-      <p className={cx("text-headline-sm font-semibold", tone === "error" && "text-error", tone === "warning" && "text-warning")}>{value}</p>
-      <p className="text-body-sm text-text-secondary">{label}</p>
-    </>
-  );
-  return href ? (
-    <Link href={href} className="panel p-4 sm:p-card hover:bg-background">
-      {inner}
-    </Link>
-  ) : (
-    <div className="panel p-4 sm:p-card">{inner}</div>
-  );
-}
-
-export function WorkspaceScreen() {
-  const { context } = useSession();
-  const c = caps(context);
-  const q = useRpc<Workspace>("get_workspace_summary", {}, { refreshInterval: 60_000 });
-  const w = q.data;
-  const tools = [
-    { label: "Who's in", href: "/devices/live", show: true },
-    { label: "Approvals", href: "/approvals", show: c.canReview },
-    { label: "Hours report", href: "/reports/hours", show: c.canOrgReports },
-    { label: "Employees", href: "/employees", show: c.canViewEmployees },
-    { label: "Payroll", href: "/payroll", show: c.canManagePayroll },
-    { label: "Outside work", href: "/admin/outside-work", show: c.isHrOrAdmin },
-    { label: "Announcement", href: "/announcements/new", show: c.canAnnounce },
-    { label: "Attendance machines", href: "/devices", show: c.canManageDevices },
-  ].filter((t) => t.show);
-  return (
-    <Page title="Workspace">
-      <State q={q}>
-        {w && (
-          <>
-            <p className="text-body-md text-text-secondary">{w.scope === "organization" ? "Whole organisation" : w.scope === "team" ? "Your teams" : "Your reviews"} · today</p>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Stat label="On time" value={w.team_today.on_time} />
-              <Stat label="Late" value={w.team_today.late} tone={w.team_today.late ? "warning" : undefined} />
-              <Stat label="Not in yet" value={w.team_today.not_yet_in} href="/devices/live" />
-              <Stat label="Out of office" value={w.team_today.out_of_office} />
-            </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              <Stat label="Waiting for review" value={w.pending_reviews} tone={w.pending_reviews ? "warning" : undefined} href="/approvals" />
-              {c.isAdmin && <Stat label="Unassigned reviews" value={w.unassigned_reviews} tone={w.unassigned_reviews ? "error" : undefined} href="/approvals?scope=unassigned" />}
-              <Stat label="Missed punches (7 days)" value={w.missed_punches_7d} />
-            </div>
-            {w.week?.totals && (
-              <SectionCard>
-                <h2 className="mb-2 text-title-sm font-semibold">
-                  This week · {dayLabel(w.week.from)} – {dayLabel(w.week.to)}
-                </h2>
-                <KeyValue k="Present days" v={String(w.week.totals.present_days)} />
-                <KeyValue k="Absent days" v={String(w.week.totals.absent_days)} />
-                <KeyValue k="Late days" v={String(w.week.totals.late_days)} />
-                <KeyValue k="Leave / WFH / outside" v={`${w.week.totals.leave_days} / ${w.week.totals.wfh_days} / ${w.week.totals.outside_days}`} />
-                <KeyValue k="Hours short" v={`${Math.round(w.week.totals.shortfall_seconds / 360) / 10} h`} />
-              </SectionCard>
-            )}
-            {w.storage && c.isAdmin && (
-              <SectionCard>
-                <KeyValue k="Storage" v={`${bytesLabel(w.storage.used_bytes + w.storage.reserved_bytes)} of ${bytesLabel(w.storage.budget_bytes)} (${storagePercent(w.storage.used_bytes, w.storage.reserved_bytes, w.storage.budget_bytes)}%)`} />
-              </SectionCard>
-            )}
-            {w.admin_tasks.length > 0 && (
-              <SectionCard>
-                <h2 className="mb-2 text-title-sm font-semibold">Needs attention</h2>
-                {w.admin_tasks.map((t, i) => (
-                  <p key={i} className="py-1">
-                    {t.href ? (
-                      <Link href={t.href} className="font-semibold text-primary">
-                        {t.label ?? t.title}
-                      </Link>
-                    ) : (
-                      (t.label ?? t.title)
-                    )}
-                    {t.count != null ? ` (${t.count})` : ""}
-                  </p>
-                ))}
-              </SectionCard>
-            )}
-          </>
-        )}
-      </State>
-      <div className="grid grid-cols-2 gap-2">
-        {tools.map((t) => (
-          <Link key={t.href} href={t.href} className="inline-flex min-h-12 items-center justify-center rounded-button border border-border bg-surface px-3 text-center font-semibold text-primary">
-            {t.label}
-          </Link>
-        ))}
-      </div>
-    </Page>
-  );
-}

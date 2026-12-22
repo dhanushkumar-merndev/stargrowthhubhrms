@@ -98,7 +98,7 @@ describe("task and report rules", () => {
     const hrefs = (role: "employee" | "hr" | "admin") => [...navFor(caps(ctx(role))).workspace.map((l) => l.href), ...moreTools(caps(ctx(role))).flatMap((s) => s.items.map((i) => i.href))];
     expect(hrefs("employee")).toContain("/tasks"); // the daily report is a tab on the same page
     expect(hrefs("employee")).not.toContain("/work?tab=team");
-    expect(hrefs("hr")).toEqual(expect.arrayContaining(["/work?tab=team", "/tasks/new"]));
+    expect(hrefs("hr")).toEqual(expect.arrayContaining(["/work?tab=team"]));
   });
 });
 

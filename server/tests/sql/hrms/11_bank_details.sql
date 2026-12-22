@@ -3,6 +3,8 @@
 
 -- BANK-001..008: employees submit private bank proof; routing follows the
 -- maker's role, approved values are immutable, and every apply is audited.
+-- [web-hrms] Employees no longer send these themselves (20261222160000): HR and
+-- Admin change them. The request flow stays for HR, reviewed by an Admin.
 begin;
 select test.standard_org();
 
@@ -32,15 +34,22 @@ end $$;
 
 select test.as_admin_db();
 create temporary table bank_test as
-select pg_temp.bank_proof('EMP01') as proof1,
-       pg_temp.bank_proof('EMP01', 'new-passbook.pdf') as proof2,
+select pg_temp.bank_proof('HR01') as proof1,
+       pg_temp.bank_proof('HR01', 'new-passbook.pdf') as proof2,
        pg_temp.bank_proof('EMP02', 'wrong-owner.pdf') as wrong_proof,
        null::uuid as initial_request,
        null::uuid as change_request;
 grant select, update on bank_test to authenticated, service_role;
 
--- BANK-001 validation requires proof owned by the employee and valid fields.
+-- BANK-000 employees do not change their own account.
 select test.login('EMP01');
+select test.throws(format($q$select public.save_bank_details_request(
+  null, 'HDFC Bank', 'Employee E1', '12345678', 'HDFC0001234', null, %L, null, %L)$q$,
+  (select wrong_proof from bank_test), gen_random_uuid()), 'ACCESS_DENIED',
+  'BANK-000 an employee cannot send bank details');
+
+-- BANK-001 validation requires proof owned by the employee and valid fields.
+select test.login('HR01');
 select test.throws(format($q$select public.save_bank_details_request(
   null, 'HDFC Bank', 'Employee E1', '12345678', 'HDFC0001234', null, %L, null, %L)$q$,
   (select wrong_proof from bank_test), gen_random_uuid()), 'VALIDATION_FAILED',
@@ -62,19 +71,19 @@ select test.eq(public.get_my_request((select initial_request from bank_test))
 select test.ok(public.get_my_request((select initial_request from bank_test))::text not like '%000012345678%',
   'BANK-002 full account number is never persisted');
 select test.eq(public.get_my_request((select initial_request from bank_test))
-                 -> 'data' -> 'reviewer' ->> 'id', test.emp('HR01')::text,
-  'BANK-002 initial setup routes to HR');
+                 -> 'data' -> 'reviewer' ->> 'id', test.emp('ADMIN01')::text,
+  'BANK-002 HR''s own setup routes to an Admin');
 select test.throws(format($q$select public.save_bank_details_request(
   null, 'Other', 'Employee E1', '99998888', 'HDFC0001234', null, %L, null, %L)$q$,
   (select proof2 from bank_test), gen_random_uuid()), 'REQUEST_LOCKED',
   'BANK-002 only one active bank request is allowed');
 
 -- BANK-003 HR approves initial setup and approved data/proof become locked.
-select test.login('HR01');
+select test.login('ADMIN01');
 select test.eq((public.open_request_for_review((select initial_request from bank_test), null)
                 ->> 'version')::integer, 2, 'BANK-003 HR opens initial request');
 select public.decide_request((select initial_request from bank_test), 'approve', null, 2);
-select test.login('EMP01');
+select test.login('HR01');
 select test.eq(public.get_my_salary() -> 'data' -> 'profile' ->> 'bank_status', 'approved',
   'BANK-003 approved status shown to employee');
 select test.eq(public.get_my_salary() -> 'data' -> 'profile' ->> 'account_last4', '5678',
@@ -87,13 +96,13 @@ select test.throws(format($q$select public.save_bank_details_request(
   'REQUEST_LOCKED', 'BANK-003 approved request cannot be edited');
 
 -- BANK-004 payroll managers cannot bypass requests by editing bank fields.
-select test.login('HR01');
+select test.login('ADMIN01');
 select test.throws(format($q$select public.set_employee_salary(
-  %L, '{"bank_name":"Bypass Bank"}', 'bypass', 2)$q$, test.emp('EMP01')),
+  %L, '{"bank_name":"Bypass Bank"}', 'bypass', 2)$q$, test.emp('HR01')),
   'REQUEST_REQUIRED', 'BANK-004 direct HR bank update is blocked');
 
 -- BANK-005 a later change needs a reason and still follows Member routing.
-select test.login('EMP01');
+select test.login('HR01');
 select test.throws(format($q$select public.save_bank_details_request(
   null, 'ICICI Bank', 'Employee E1', '99998888', 'ICIC0004321', null, %L, null, %L)$q$,
   (select proof2 from bank_test), gen_random_uuid()), 'VALIDATION_FAILED',
@@ -106,16 +115,16 @@ select test.eq(public.get_my_request((select change_request from bank_test))
                  -> 'data' ->> 'request_mode', 'change',
   'BANK-005 change records that approved details are being replaced');
 select test.eq(public.get_my_request((select change_request from bank_test))
-                 -> 'data' -> 'reviewer' ->> 'id', test.emp('HR01')::text,
-  'BANK-005 Member bank changes prefer HR under initiator-based routing');
+                 -> 'data' -> 'reviewer' ->> 'id', test.emp('ADMIN01')::text,
+  'BANK-005 HR''s own change routes to an Admin');
 
 -- BANK-006 assigned HR may approve a Member change.
-select test.login('HR01');
+select test.login('ADMIN01');
 select public.open_request_for_review((select change_request from bank_test), null);
 select public.decide_request((select change_request from bank_test), 'approve', null, 2);
-select test.login('EMP01');
+select test.login('HR01');
 select test.eq(public.get_my_salary() -> 'data' -> 'profile' ->> 'bank_name', 'ICICI Bank',
-  'BANK-006 HR-approved Member change is applied');
+  'BANK-006 the change an Admin approved is applied');
 select test.eq(public.get_my_salary() -> 'data' -> 'profile' ->> 'account_last4', '8888',
   'BANK-006 new account remains masked to last four');
 
@@ -128,7 +137,7 @@ select test.eq((select count(*)::integer from hrms.approval_events
                 where request_id in ((select initial_request from bank_test), (select change_request from bank_test))
                   and action = 'approved'), 2, 'BANK-007 both approvals have immutable events');
 select test.eq((select count(*)::integer from hrms.audit_logs
-                where action = 'salary.bank_details_approved' and target_employee_id = test.emp('EMP01')), 2,
+                where action = 'salary.bank_details_approved' and target_employee_id = test.emp('HR01')), 2,
   'BANK-007 bank approvals are audited');
 
 -- BANK-008 the new RPC follows the API permission boundary.

@@ -14,11 +14,15 @@ import {
   type Preview,
   type Slot,
   balanceAfter,
+  balancesOn,
   daysLabel,
+  halfDayType,
+  leaveYearOf,
   leaveFormErrors,
   mapLeaveFields,
   needsCertificate,
   normalizeSlots,
+  shortNotice,
   slotOptions,
 } from "@/lib/leave";
 import { type RequestDetail, currentPayload, requestDates, requestTitle, stateOf } from "@/lib/requests";
@@ -105,6 +109,12 @@ export function LeaveBalances() {
                       ))}
                     </dl>
                   )}
+                  {b.monthly && (
+                    <p className="mt-2 text-body-sm text-text-secondary">
+                      1 day is added each month. Days not taken stay yours until the year ends.
+                      {(b.later_units ?? 0) > 0 && ` ${daysLabel(b.later_units)} still to come.`}
+                    </p>
+                  )}
                 </SectionCard>
               </li>
             ))}
@@ -161,21 +171,23 @@ function usePreview(typeId: string, start: string, end: string, startSlot: Slot,
   return { preview: current, loading: !!key && !current };
 }
 
-/** `initialType`: the kind was already picked from a tile, so the form does not ask again. */
-export function LeaveApply({ editId, initialType, now = new Date(), embedded = false }: { editId?: string; initialType?: string; now?: Date; embedded?: boolean }) {
+/**
+ * `initialType`: the kind was already picked from a tile, so the form does not ask again.
+ * `half`: the "Half day" tile, one shift of one day.
+ */
+export function LeaveApply({ editId, initialType, half: halfTile = false, now = new Date(), embedded = false }: { editId?: string; initialType?: string; half?: boolean; now?: Date; embedded?: boolean }) {
   const router = useRouter();
   const { context } = useSession();
   const isAdmin = caps(context).isAdmin;
   const tz = context?.org.timezone ?? "Asia/Kolkata";
   const today = todayIn(tz, now);
   const types = useRpc<LeaveType[]>("list_leave_types", { p_include_inactive: false });
-  const bal = useRpc<Balances>("get_leave_balances", { p_leave_year: null });
   const existing = useRpc<RequestDetail>(editId ? "get_my_request" : null, { p_request_id: editId });
 
-  const [typeId, setTypeId] = useState(initialType ?? "");
+  const [pickedType, setTypeId] = useState(initialType ?? "");
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
-  const [startSlot, setStartSlot] = useState<Slot>("FULL");
+  const [startSlot, setStartSlot] = useState<Slot>(halfTile ? "AM" : "FULL");
   const [endSlot, setEndSlot] = useState<Slot>("FULL");
   const [wasMixed, setWasMixed] = useState(false);
   const [reason, setReason] = useState("");
@@ -189,6 +201,12 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
   const [done, setDone] = useState<RequestDetail | null>(null);
   const loaded = useRef(false);
   const op = useRef<string | null>(null);
+
+  // The balance of the leave's own year, as it is on its first day.
+  const thisYear = useRpc<Balances>("get_leave_balances", { p_leave_year: null });
+  const leaveYear = thisYear.data && /^\d{4}-\d{2}-\d{2}$/.test(start) ? leaveYearOf(start, thisYear.data.leave_year_start_month) : null;
+  const otherYear = useRpc<Balances>(leaveYear != null && leaveYear > thisYear.data!.leave_year ? "get_leave_balances" : null, { p_leave_year: leaveYear });
+  const bal = balancesOn(leaveYear != null && leaveYear > thisYear.data!.leave_year ? otherYear.data : thisYear.data, start, today);
 
   // Fill the form once from the request being edited.
   useEffect(() => {
@@ -206,6 +224,8 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
     setKept(p.attachment_file_version_id ? String(p.attachment_file_version_id) : null);
   }, [existing.data, today]);
 
+  const halfType = halfTile ? halfDayType(types.data ?? [], bal) : undefined;
+  const typeId = halfTile ? (halfType?.id ?? "") : pickedType;
   const type = types.data?.find((t) => t.id === typeId);
   const single = start === end;
   const datesOk = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && !Number.isNaN(Date.parse(start)) && !Number.isNaN(Date.parse(end)) && end >= start;
@@ -214,9 +234,11 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
   const half = halfDay && single && startSlot !== "FULL";
   const mixed = halfDay && !single && (wasMixed || slots.start !== "FULL" || slots.end !== "FULL");
   const medical = type?.attachment_class === "medical";
+  // Half days have their own tile; only medical leave asks here as well.
+  const askLength = halfDay && !mixed && !halfTile && (!initialType || medical);
   const proof = needsCertificate(type);
   const { preview, loading } = usePreview(typeId, start, end, slots.start, slots.end);
-  const balance = bal.data?.balances.find((b) => b.leave_type.id === typeId);
+  const balance = bal?.balances.find((b) => b.leave_type.id === typeId);
   const after = type?.paid ? balanceAfter(balance?.available_units, preview?.units) : null;
   const previewErrors = useMemo(() => Object.values(preview?.errors ?? {}), [preview]);
   const editable = !existing.data || ["draft", "submitted", "returned"].includes(existing.data.state);
@@ -297,22 +319,19 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
             <EmptyState
               art="leave"
               title="No leave types available"
-              body={isAdmin ? "Add or activate a leave type before applying for leave." : "Ask your Admin to add or activate a leave type, then refresh this list."}
+              body={isAdmin ? "Add or activate a leave type before applying for leave." : "Ask your Admin to add or activate a leave type, then open this page again."}
             />
             {isAdmin && (
               <Link href="/admin/leave-policies?tab=types" className="inline-flex min-h-12 items-center justify-center font-semibold text-primary">
                 Manage leave types
               </Link>
             )}
-            <Button variant="outlined" onClick={() => types.mutate()}>
-              Refresh leave types
-            </Button>
           </>
         ) : (
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             {error && <Banner>{error}</Banner>}
             {existing.data?.state === "returned" && <Banner tone="warning">Your approver returned this request. Change what they asked for and send it again.</Banner>}
-            {!initialType && <div>
+            {!initialType && !halfTile && <div>
               <label htmlFor="leave-type" className="mb-1.5 block text-body-md font-medium text-text-secondary">
                 Leave type
               </label>
@@ -325,7 +344,7 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
               >
                 <option value="">Choose…</option>
                 {types.data.map((t) => {
-                  const b = bal.data?.balances.find((x) => x.leave_type.id === t.id);
+                  const b = bal?.balances.find((x) => x.leave_type.id === t.id);
                   return (
                     <option key={t.id} value={t.id}>
                       {t.name}
@@ -336,7 +355,7 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
               </select>
               {errors.leave_type_id && <p className="mt-1 text-body-sm text-error">{errors.leave_type_id}</p>}
             </div>}
-            {halfDay && !mixed && (
+            {askLength && (
               <SlotPicker
                 legend="How long?"
                 value={half ? "AM" : "FULL"}
@@ -365,6 +384,15 @@ export function LeaveApply({ editId, initialType, now = new Date(), embedded = f
               {!half && <TextField label="To" type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} error={errors.end_date} />}
             </div>
             {half && <SlotPicker legend="Which half?" value={slots.start} options={slotOptions(true, "start", true).filter((o) => o.value !== "FULL")} onChange={setStartSlot} />}
+            {half && (
+              <p className="-mt-1 text-body-sm text-text-secondary">
+                {slots.start === "AM" ? "Off in the morning, at work in the afternoon." : "At work in the morning, off in the afternoon."}
+                {halfTile && type && (type.paid ? " Uses half a day of your paid leave." : " No paid leave is left, so half a day's salary is cut.")}
+              </p>
+            )}
+            {!medical && !editId && shortNotice(start, today) && <p className="-mt-1 text-body-sm text-text-secondary">For planned leave, please ask 4 days ahead when you can.</p>}
+            {medical && <p className="-mt-1 text-body-sm text-text-secondary">You can ask for many days together, up to all 12 of the year. Salary is not cut once HR approves.</p>}
+            {type && !type.paid && !halfTile && <p className="-mt-1 text-body-sm text-text-secondary">Salary is cut for these days.</p>}
             {/* Only when an older request mixes full and half days. */}
             {mixed && datesOk && (
               <div className="grid gap-3 sm:grid-cols-2">

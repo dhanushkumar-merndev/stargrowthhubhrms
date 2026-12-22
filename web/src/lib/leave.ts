@@ -25,8 +25,11 @@ export interface Balance {
   used_units: number;
   reserved_units: number;
   expired_units: number;
-  /** null for unpaid leave (no cap). */
+  /** What can be used today; null for unpaid leave (no cap). */
   available_units: number | null;
+  /** Shares that open later this year (1 day each month). */
+  later_units?: number;
+  monthly?: boolean;
 }
 
 export interface Balances {
@@ -83,19 +86,19 @@ export function daysLabel(units: number | null | undefined): string {
   return `${n} ${Math.abs(d) === 1 ? "day" : "days"}`;
 }
 
-export const SLOT_LABEL: Record<Slot, string> = { FULL: "Full day", AM: "First half", PM: "Second half" };
+export const SLOT_LABEL: Record<Slot, string> = { FULL: "Full day", AM: "Morning shift", PM: "Afternoon shift" };
 
 /** The slot choices offered for the first and last day of a range. */
 export function slotOptions(single: boolean, which: "start" | "end", halfDay: boolean): { value: Slot; label: string }[] {
   if (!halfDay) return [{ value: "FULL", label: "Full day" }];
   if (single) return [
     { value: "FULL", label: "Full day" },
-    { value: "AM", label: "First half" },
-    { value: "PM", label: "Second half" },
+    { value: "AM", label: SLOT_LABEL.AM },
+    { value: "PM", label: SLOT_LABEL.PM },
   ];
   return which === "start"
-    ? [{ value: "FULL", label: "Full day" }, { value: "PM", label: "From second half" }]
-    : [{ value: "FULL", label: "Full day" }, { value: "AM", label: "Until first half" }];
+    ? [{ value: "FULL", label: "Full day" }, { value: "PM", label: "From the afternoon" }]
+    : [{ value: "FULL", label: "Full day" }, { value: "AM", label: "Until the afternoon" }];
 }
 
 /** Keeps slots valid after the dates or type change (as _normalizeSlots). */
@@ -123,6 +126,43 @@ function dayDiff(a: string, b: string): number {
 /** Medical leave always needs the certificate; other types when HR says so. */
 export function needsCertificate(t: Pick<LeaveType, "requires_attachment" | "attachment_class"> | undefined): boolean {
   return Boolean(t && (t.requires_attachment || t.attachment_class === "medical"));
+}
+
+/**
+ * The leave a half day is taken from: half a day of paid leave while there is
+ * some left, else unpaid (half a day's salary is cut).
+ */
+export function halfDayType(types: LeaveType[], balances: Balances | undefined): LeaveType | undefined {
+  const can = types.filter((t) => t.half_day_allowed && t.attachment_class !== "medical" && !needsCertificate(t));
+  const left = (t: LeaveType) => {
+    const b = balances?.balances.find((x) => x.leave_type.id === t.id);
+    return b ? (b.available_units ?? 2) : 0;
+  };
+  return can.find((t) => t.paid && left(t) >= 1) ?? can.find((t) => !t.paid) ?? can[0];
+}
+
+/** The leave year a day falls in (2026 for a year that starts in April 2026). */
+export function leaveYearOf(day: string, startMonth: number): number {
+  const [y, m] = day.split("-").map(Number);
+  return m >= startMonth ? y : y - 1;
+}
+
+/** The balances as they are on the first day of the leave: the monthly days that are added until then count too. */
+export function balancesOn(b: Balances | undefined, start: string, today: string): Balances | undefined {
+  if (!b || !isDate(start)) return b;
+  const first = `${b.leave_year}-${String(b.leave_year_start_month).padStart(2, "0")}-01`;
+  const month = (d: string) => Number(d.slice(0, 4)) * 12 + Number(d.slice(5, 7));
+  const from = month(today > first ? today : first);
+  const ahead = month(start) - from; // months until the leave
+  const rest = month(first) + 11 - from; // months that still add a day
+  if (ahead <= 0 || rest <= 0) return b;
+  const share = Math.min(1, ahead / rest);
+  return { ...b, balances: b.balances.map((x) => (x.monthly && x.later_units && x.available_units != null ? { ...x, available_units: x.available_units + Math.floor(x.later_units * share) } : x)) };
+}
+
+/** Planned leave is asked for four days ahead when possible; a hint, never a stop. */
+export function shortNotice(start: string, today: string): boolean {
+  return isDate(start) && start > today && dayDiff(today, start) < 4;
 }
 
 /** Client checks before asking the server; the server checks everything again. */

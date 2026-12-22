@@ -4,7 +4,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MachinePeople } from "@/components/screens/devices";
 import { hireDefaultsErrors, machineHireBody, machineHireName, machinePersonKey, type MachinePerson } from "@/lib/devices";
-import { newEmployeeErrors, provisionPayload, type NewEmployeeForm } from "@/lib/people";
+import { NEW_EMPLOYEE, newEmployeeErrors, provisionPayload, type NewEmployeeForm } from "@/lib/people";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
 
@@ -28,7 +28,7 @@ const structure = {
   shifts: [{ id: "s1", name: "General", active: true }, { id: "s2", name: "Night", active: true }],
 };
 const form = (over: Partial<NewEmployeeForm> = {}): NewEmployeeForm => ({
-  employee_code: "", full_name: "Meena S", join_date: "2026-11-16", team_id: "t1", office_id: "o1", shift_id: "s1", department_id: "",
+  ...NEW_EMPLOYEE, employee_code: "", full_name: "Meena S", join_date: "2026-11-16", team_id: "t1", office_id: "o1", shift_id: "s1", department_id: "",
   role: "member", designation: "", business_email: "", business_phone: "", device_pin: "", ...over,
 });
 

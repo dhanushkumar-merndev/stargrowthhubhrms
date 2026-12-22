@@ -172,21 +172,26 @@ export function outdoorErrors(f: { reason: string; photo: File | null; date?: st
   return e;
 }
 
-/** Best-effort location (null when refused, unavailable or slow). */
-export function roughLocation(timeoutMs = 8000): Promise<{ latitude: number; longitude: number } | null> {
-  return new Promise((resolve) => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return resolve(null);
-    const timer = setTimeout(() => resolve(null), timeoutMs + 500);
+export type Place = { latitude: number; longitude: number; accuracy?: number };
+
+/** Why the location did not come, in plain words. */
+export function locationProblem(code?: number): string {
+  if (code === 1) return "Location is blocked. Allow location for this site in your browser settings, then tap Try again.";
+  if (code === 3) return "Finding your location took too long. Go near a window or outside, then tap Try again.";
+  return "Your location was not found. Turn on location (GPS) on your phone, then tap Try again.";
+}
+
+/** Where the person is right now; rejects with a message that says what to do. */
+export function locateNow(timeoutMs = 20_000): Promise<Place> {
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) return reject(new Error("This browser cannot share your location. Please use your phone."));
     navigator.geolocation.getCurrentPosition(
-      (p) => {
-        clearTimeout(timer);
-        resolve({ latitude: Number(p.coords.latitude.toFixed(6)), longitude: Number(p.coords.longitude.toFixed(6)) });
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(null);
-      },
-      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60_000 },
+      (p) => resolve({ latitude: Number(p.coords.latitude.toFixed(6)), longitude: Number(p.coords.longitude.toFixed(6)), accuracy: Math.round(p.coords.accuracy) }),
+      (e) => reject(new Error(locationProblem(e.code))),
+      { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 0 },
     );
   });
 }
+
+/** The place on a map, in a new tab. */
+export const mapLink = (p: { latitude: number; longitude: number }) => `https://www.openstreetmap.org/?mlat=${p.latitude}&mlon=${p.longitude}#map=17/${p.latitude}/${p.longitude}`;

@@ -8,7 +8,7 @@
 //   /attendance/fixes         punch fix requests (HR/Admin review; own for others)
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { rpc } from "@/lib/api";
 import { todayIn } from "@/lib/attendance";
 import { fetchFile, shrinkPhoto, uploadFile } from "@/lib/files";
@@ -28,7 +28,9 @@ import {
   outdoorErrors,
   type OutdoorField,
   punchOutErrors,
-  roughLocation,
+  type Place,
+  locateNow,
+  mapLink,
 } from "@/lib/punch-day";
 import { useSession } from "@/lib/session";
 import { addDays, minutesLabel } from "@/lib/tasks";
@@ -36,7 +38,7 @@ import { useRpc } from "@/lib/use-rpc";
 import { CameraPhoto } from "../camera";
 import { useAction } from "../forms";
 import { HalfDayNotice } from "./half-day";
-import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
+import { Art, Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const dayNice = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -50,7 +52,7 @@ function useZone(now?: Date) {
 
 /* ─────────────────────────────── My day ─────────────────────────────── */
 
-export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { initialDate?: string; now?: Date; outdoorOpen?: boolean; locate?: typeof roughLocation }) {
+export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { initialDate?: string; now?: Date; outdoorOpen?: boolean; locate?: typeof locateNow }) {
   const { tz, today, nowClock } = useZone(now);
   const [date, setDate] = useState(initialDate && initialDate <= today ? initialDate : today);
   const q = useRpc<PunchDay>("get_my_punch_day", { p_date: date });
@@ -324,18 +326,37 @@ function FixSheet({ day, tz, onClose, onDone }: { day: PunchDay; tz: string; onC
 /* ───────────────────────────── Outdoor punch-in ───────────────────────────── */
 
 /** /attendance/outdoor/new: the punch screen with the outdoor form already open. */
-export function OutdoorPunchIn({ locate = roughLocation, now }: { locate?: typeof roughLocation; now?: Date }) {
+export function OutdoorPunchIn({ locate = locateNow, now }: { locate?: typeof locateNow; now?: Date }) {
   return <MyPunchDay outdoorOpen locate={locate} now={now} />;
 }
 
-function OutdoorPunchForm({ today, nowClock, initialDate, locate = roughLocation, onDone, onCancel }: { today: string; nowClock: string; initialDate: string; locate?: typeof roughLocation; onDone: () => void; onCancel: () => void }) {
+function OutdoorPunchForm({ today, nowClock, initialDate, locate = locateNow, onDone, onCancel }: { today: string; nowClock: string; initialDate: string; locate?: typeof locateNow; onDone: () => void; onCancel: () => void }) {
   const [day, setDay] = useState(initialDate);
   const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [errors, setErrors] = useState<Partial<Record<OutdoorField, string>>>({});
   const [step, setStep] = useState<string | null>(null);
+  const [place, setPlace] = useState<(Place & { at: number }) | null>(null);
+  const [noPlace, setNoPlace] = useState<string | null>(null);
   const a = useAction();
+  // The location is taken by itself when the form opens; it cannot be typed.
+  const find = useCallback(async () => {
+    setNoPlace(null);
+    try {
+      const p = { ...(await locate()), at: Date.now() };
+      setPlace(p);
+      return p;
+    } catch (e) {
+      setPlace(null);
+      setNoPlace(msg(e, "Your location was not found. Tap Try again."));
+      return null;
+    }
+  }, [locate]);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- asks the phone for its location once
+    void find();
+  }, [find]);
   return (
     <form
       noValidate
@@ -348,16 +369,20 @@ function OutdoorPunchForm({ today, nowClock, initialDate, locate = roughLocation
         if (Object.keys(errs).length) return;
         void a.run(async () => {
           try {
-            setStep("Getting your location…");
-            const [where, small] = await Promise.all([locate(), shrinkPhoto(photo!)]);
+            // Sent as it is now: taken again when the form was open for a while.
+            const fresh = place && Date.now() - place.at < 120_000;
+            if (!fresh) setStep("Getting your location…");
+            const where = fresh ? place : await find();
+            if (!where) return;
+            const small = await shrinkPhoto(photo!);
             setStep("Uploading the photo…");
             const ver = await uploadFile(small, { cls: "correction_attachment" });
             setStep("Sending…");
             await rpc("outdoor_punch_in", {
               p_reason: reason.trim(),
               p_photo_file_version_id: ver,
-              p_latitude: where?.latitude ?? null,
-              p_longitude: where?.longitude ?? null,
+              p_latitude: where.latitude,
+              p_longitude: where.longitude,
               p_date: day,
               p_time: time || null,
             });
@@ -376,8 +401,29 @@ function OutdoorPunchForm({ today, nowClock, initialDate, locate = roughLocation
         <TextField label={day === today ? "Started at (optional)" : "Started at"} type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} hint={day === today ? "Leave empty for right now" : undefined} />
       </div>
       <TextArea label="Where are you? What work?" value={reason} maxLength={500} rows={3} onChange={setReason} error={errors.reason} />
-      <CameraPhoto label="Photo from where you are" photo={photo} onChange={setPhoto} error={errors.photo} />
-      <p className="text-body-sm text-text-secondary">Your location is added too, if you allow it.</p>
+      <CameraPhoto label="Your photo at the shoot site" facing="user" photo={photo} onChange={setPhoto} error={errors.photo} />
+      <div role="group" aria-label="Your location" className={cx("flex items-center gap-3 rounded-card border p-3", noPlace ? "border-error" : "border-rim bg-background")}>
+        <Art name="location" size={24} />
+        <div className="min-w-0 flex-1 text-body-md" aria-live="polite">
+          {place ? (
+            <>
+              <p className="font-semibold text-success">Location added</p>
+              <a href={mapLink(place)} target="_blank" rel="noreferrer" className="text-body-sm font-semibold text-primary">
+                See it on the map{place.accuracy ? ` (within ${place.accuracy} m)` : ""}
+              </a>
+            </>
+          ) : noPlace ? (
+            <p className="text-error">{noPlace}</p>
+          ) : (
+            <p className="text-text-secondary">Finding where you are…</p>
+          )}
+        </div>
+        {noPlace && (
+          <Button type="button" variant="outlined" onClick={() => void find()}>
+            Try again
+          </Button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={a.busy}>
           {step ?? "Send for approval"}
@@ -451,8 +497,8 @@ export function OutdoorReview({ now }: { now?: Date }) {
                       View photo
                     </Button>
                     {o.latitude != null && (
-                      <a className="inline-flex min-h-12 items-center px-2 font-semibold text-primary" target="_blank" rel="noreferrer" href={`https://www.openstreetmap.org/?mlat=${o.latitude}&mlon=${o.longitude}#map=17/${o.latitude}/${o.longitude}`}>
-                        Map
+                      <a className="inline-flex min-h-12 items-center px-2 font-semibold text-primary" target="_blank" rel="noreferrer" href={mapLink({ latitude: o.latitude, longitude: o.longitude! })}>
+                        Location on map
                       </a>
                     )}
                     {o.can_review && (

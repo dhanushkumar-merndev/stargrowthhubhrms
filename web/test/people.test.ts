@@ -24,7 +24,7 @@ import {
 describe("formatting", () => {
   it("money uses Indian grouping and tolerates junk", () => {
     expect(money(4500000)).toBe("₹45,00,000");
-    expect(money("45000.5")).toBe("₹45,000.5");
+    expect(money("45000.5")).toBe("₹45,000.50");
     expect(money(0)).toBe("₹0");
     expect(money(null)).toBe("—");
     expect(money("abc")).toBe("—");

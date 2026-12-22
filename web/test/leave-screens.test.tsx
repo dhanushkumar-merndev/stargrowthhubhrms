@@ -101,18 +101,6 @@ describe("Leave type setup", () => {
       expect(screen.queryByRole("link", { name: "Manage leave types" })).not.toBeInTheDocument();
     }
   });
-
-  it("reloads types after an Admin activates one", async () => {
-    let available = false;
-    mockFetch(base("employee", { "/rpc/list_leave_types": () => ok(available ? [LOP] : []) }));
-    wrap(<LeaveApply now={NOW} />);
-    await screen.findByText("No leave types available");
-    available = true;
-    await userEvent.click(screen.getByRole("button", { name: "Refresh leave types" }));
-    await userEvent.selectOptions(await screen.findByLabelText("Leave type"), "lop");
-    expect(screen.getByLabelText("Leave type")).toHaveValue("lop");
-    expect(screen.getByRole("button", { name: "Send request" })).toBeInTheDocument();
-  });
 });
 
 describe("Apply for leave", () => {
@@ -151,20 +139,26 @@ describe("Apply for leave", () => {
     expect((saves[0].body as { p_operation_key: string }).p_operation_key).toMatch(/[0-9a-f-]{36}/);
   });
 
-  it("half day: one date, and which half", async () => {
+  it("half day: one date and which shift; it uses paid leave when some is left", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({ ...base(), "/rpc/save_leave_request": () => ok(detail()) });
-    wrap(<LeaveApply now={NOW} initialType="cl" />);
-    await user.click(await screen.findByRole("radio", { name: "Half day" }));
+    wrap(<LeaveApply now={NOW} half />);
+    expect(await screen.findByText(/Uses half a day of your paid leave/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Leave type")).not.toBeInTheDocument(); // chosen from a tile
     expect(screen.queryByLabelText("To")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Second half" }));
+    await user.click(screen.getByRole("radio", { name: "Afternoon shift" }));
     const date = screen.getByLabelText("Date");
     await user.clear(date);
     await user.type(date, "2026-11-18");
     await user.type(screen.getByLabelText("Reason"), "Bank work");
     await user.click(screen.getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(calls.find((c) => c.path === "/rpc/save_leave_request")?.body).toMatchObject({ p_leave_type_id: "cl", p_start_date: "2026-11-18", p_end_date: "2026-11-18", p_start_slot: "PM" }));
+  });
+
+  it("half day: with no paid leave left, says that half a day's salary is cut", async () => {
+    mockFetch({ ...base(), "/rpc/get_leave_balances": () => ok(balances(0)), "/rpc/list_leave_types": () => ok([CL, { ...LOP, half_day_allowed: true }]) });
+    wrap(<LeaveApply now={NOW} half />);
+    expect(await screen.findByText(/half a day's salary is cut/)).toBeInTheDocument();
   });
 
   it("warns when the balance would go negative and about attendance conflicts", async () => {
@@ -301,7 +295,7 @@ describe("Apply for leave", () => {
     expect(await screen.findByDisplayValue("Family function")).toBeInTheDocument();
     expect(screen.getByText(/returned this request/)).toBeInTheDocument();
     expect(screen.getByLabelText("From")).toHaveValue("2026-11-18");
-    expect(screen.getByRole("radio", { name: "From second half" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "From the afternoon" })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Save and send" }));
     expect(await screen.findByText(/changed since you opened it/)).toBeInTheDocument();
     const save = calls.find((c) => c.path === "/rpc/save_leave_request")!;
@@ -347,8 +341,8 @@ describe("Calendar", () => {
     await waitFor(() => has(/3 Nov.*: Paid leave$/));
     has(/4 Nov.*: Unpaid leave$/);
     has(/5 Nov.*: Medical leave$/);
-    has(/6 Nov.*: Half day, Second half, paid leave$/);
-    has(/9 Nov.*: Half day, First half$/);
+    has(/6 Nov.*: Half day, Afternoon shift, paid leave$/);
+    has(/9 Nov.*: Half day, Morning shift$/);
     has(/10 Nov.*: Permission, 10:00 AM – 12:00 PM$/);
     has(/14 Nov.*: Holiday, Founders Day \(Chennai only\)$/);
     expect(within(days).getByRole("listitem", { name: /11 Nov/ })).not.toHaveAccessibleName(/:/); // an ordinary day says nothing
@@ -390,15 +384,15 @@ describe("Leave & requests", () => {
     const tiles = within(screen.getByRole("radiogroup", { name: "What do you need?" })).getAllByRole("radio");
     await waitFor(() =>
       expect(tiles.map((t) => t.textContent)).toEqual([
-        "Casual Leave10.5 days left", "Loss of PayNo salary for these days", "Medical leaveCertificate needed", "PermissionA few hours off", "Work from home", "Comp-offWorked on a day off",
+        "Casual Leave10.5 days left", "Medical leaveCertificate needed", "Half dayMorning or afternoon shift", "Loss of PaySalary is cut", "PermissionA few hours · salary is cut", "Work from home", "Comp-offWorked on a day off",
       ]),
     );
     expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument();
-    await userEvent.click(tiles[2]);
+    await userEvent.click(tiles[1]);
     const form = screen.getByRole("region", { name: "Medical leave" });
     expect(await within(form).findByLabelText("Medical certificate")).toBeInTheDocument();
     expect(within(form).queryByLabelText("Leave type")).not.toBeInTheDocument();
-    await userEvent.click(tiles[3]);
+    await userEvent.click(tiles[4]);
     expect(screen.getByRole("region", { name: "Permission" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: "Leave balance" }));
     expect(await screen.findByText("Leave year 2026")).toBeInTheDocument();

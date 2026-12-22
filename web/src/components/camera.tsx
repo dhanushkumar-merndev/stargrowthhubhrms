@@ -29,13 +29,15 @@ async function grab(video: HTMLVideoElement, max = 1600): Promise<File | null> {
   return blob ? new File([blob], `photo-${Date.now()}.jpg`, { type: "image/jpeg" }) : null;
 }
 
-export function CameraPhoto({ label, photo, onChange, error }: { label: string; photo: File | null; onChange: (f: File | null) => void; error?: string }) {
+/** `facing`: the camera that opens first; the other one is a tap away. */
+export function CameraPhoto({ label, photo, onChange, error, facing = "environment" }: { label: string; photo: File | null; onChange: (f: File | null) => void; error?: string; facing?: "user" | "environment" }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const alive = useRef(true);
   const [state, setState] = useState<"off" | "opening" | "live">("off");
   const [problem, setProblem] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  const [side, setSide] = useState(facing);
 
   const stop = useCallback(() => {
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -50,14 +52,16 @@ export function CameraPhoto({ label, photo, onChange, error }: { label: string; 
   }, [stop]);
   useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
 
-  const open = async () => {
+  const open = async (to = side) => {
+    stop();
+    setSide(to);
     setProblem(null);
     setState("opening");
     onChange(null);
     setPreview(null);
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
-      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1600 } }, audio: false });
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: to }, width: { ideal: 1600 } }, audio: false });
       if (!alive.current) return s.getTracks().forEach((t) => t.stop());
       stream.current = s;
       if (video.current) {
@@ -94,11 +98,16 @@ export function CameraPhoto({ label, photo, onChange, error }: { label: string; 
             <Art name="camera" size={34} />
           </div>
         )}
-        <div className="flex justify-center p-3">
+        <div className="flex flex-wrap justify-center gap-2 p-3">
           {state === "live" ? (
+            <>
             <Button type="button" onClick={() => void take()}>
               Take photo
             </Button>
+            <Button type="button" variant="outlined" onClick={() => void open(side === "user" ? "environment" : "user")}>
+              Switch camera
+            </Button>
+            </>
           ) : (
             <Button type="button" variant={photo ? "outlined" : "filled"} busy={state === "opening"} onClick={() => void open()}>
               {photo ? "Take again" : "Open camera"}

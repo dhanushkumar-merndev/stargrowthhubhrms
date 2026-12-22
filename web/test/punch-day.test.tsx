@@ -243,6 +243,8 @@ async function takePhoto(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByAltText("Your photo");
 }
 
+const HERE = async () => ({ latitude: 13.08, longitude: 80.27 });
+
 describe("Outdoor punch-in", () => {
   let camera: ReturnType<typeof fakeCamera>;
   beforeEach(() => void (camera = fakeCamera()));
@@ -251,11 +253,11 @@ describe("Outdoor punch-in", () => {
   it("the photo comes from the live camera only: no file or gallery picker, and the camera is switched off after", async () => {
     const user = userEvent.setup();
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_my_punch_day": () => ok(pday({})), "/rpc/get_my_half_day": () => ok(null) });
-    const { container } = wrap(<OutdoorPunchIn locate={async () => null} now={NOW} />);
+    const { container } = wrap(<OutdoorPunchIn locate={HERE} now={NOW} />);
     await screen.findByRole("button", { name: "Open camera" });
     expect(container.querySelector('input[type="file"]')).toBeNull();
     await takePhoto(user);
-    expect(camera.getUserMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false, video: expect.objectContaining({ facingMode: { ideal: "environment" } }) }));
+    expect(camera.getUserMedia).toHaveBeenCalledWith(expect.objectContaining({ audio: false, video: expect.objectContaining({ facingMode: { ideal: "user" } }) }));
     expect(camera.stop).toHaveBeenCalledOnce();
     await user.click(screen.getByRole("button", { name: "Take again" }));
     expect(screen.queryByAltText("Your photo")).not.toBeInTheDocument();
@@ -264,7 +266,7 @@ describe("Outdoor punch-in", () => {
   it("says what to do when the camera is blocked or missing", async () => {
     const user = userEvent.setup();
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_my_punch_day": () => ok(pday({})), "/rpc/get_my_half_day": () => ok(null) });
-    wrap(<OutdoorPunchIn locate={async () => null} now={NOW} />);
+    wrap(<OutdoorPunchIn locate={HERE} now={NOW} />);
     camera.getUserMedia.mockRejectedValueOnce(new DOMException("no", "NotAllowedError")).mockRejectedValueOnce(new DOMException("no", "NotFoundError"));
     await user.click(await screen.findByRole("button", { name: "Open camera" }));
     expect(await screen.findByText(/Camera is blocked/)).toBeInTheDocument();
@@ -312,7 +314,7 @@ describe("Outdoor punch-in", () => {
       "/rpc/get_my_half_day": () => ok(null),
       "/rpc/outdoor_punch_in": () => ok(outdoor({ status: "pending", requested: true })),
     });
-    wrap(<OutdoorPunchIn locate={vi.fn(async () => null)} now={NOW} />);
+    wrap(<OutdoorPunchIn locate={HERE} now={NOW} />);
     await screen.findByRole("button", { name: "Send for approval" });
     await user.type(screen.getByLabelText("Where are you? What work?"), "Client visit at Anna Nagar");
     await takePhoto(user);
@@ -346,7 +348,7 @@ describe("Outdoor punch-in", () => {
     expect(await screen.findByText(/the time you asked for/)).toBeInTheDocument();
   });
 
-  it("works without a location and shows refusals", async () => {
+  it("is not sent without a location; Try again finds it, then server refusals are shown", async () => {
     const user = userEvent.setup();
     const calls = mockFetch({
       "/rpc/get_session_context": () => ok(ctx("employee")),
@@ -354,12 +356,20 @@ describe("Outdoor punch-in", () => {
       "/rpc/get_my_punch_day": () => ok(pday({})),
       "/rpc/outdoor_punch_in": () => fail(409, "CONFLICT", "You already punched in at the machine today."),
     });
-    wrap(<OutdoorPunchIn locate={async () => null} now={NOW} />);
+    const locate = vi.fn(HERE).mockRejectedValueOnce(new Error("Location is blocked.")).mockRejectedValueOnce(new Error("Location is blocked."));
+    wrap(<OutdoorPunchIn locate={locate} now={NOW} />);
     await user.type(await screen.findByLabelText("Where are you? What work?"), "Site survey at the port");
     await takePhoto(user);
+    const place = within(screen.getByRole("group", { name: "Your location" }));
+    expect(place.getByText("Location is blocked.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Send for approval" }));
+    await waitFor(() => expect(locate).toHaveBeenCalledTimes(2));
+    expect(calls.some((c) => c.path === "/files" || c.path === "/rpc/outdoor_punch_in")).toBe(false);
+    await user.click(await place.findByRole("button", { name: "Try again" }));
+    expect(await place.findByText("Location added")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Send for approval" }));
     expect(await screen.findByText("You already punched in at the machine today.")).toBeInTheDocument();
-    expect((calls.find((c) => c.path === "/rpc/outdoor_punch_in")!.body as { p_latitude: unknown }).p_latitude).toBeNull();
+    expect((calls.find((c) => c.path === "/rpc/outdoor_punch_in")!.body as { p_latitude: unknown }).p_latitude).toBe(13.08);
     expect(push).not.toHaveBeenCalled();
   });
 });
@@ -402,7 +412,7 @@ describe("Outdoor punch-ins (review)", () => {
     await user.click(await screen.findByRole("tab", { name: "Last 7 days" }));
     expect(await screen.findByText("Asha Rao")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/rpc/list_outdoor_punches")!.body).toEqual({ p_from: "2026-11-10", p_to: "2026-11-16" });
-    expect(screen.getAllByRole("link", { name: "Map" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Location on map" })).toHaveLength(1);
     await user.click(screen.getAllByRole("button", { name: "View photo" })[0]);
     expect(await screen.findByAltText("Outdoor photo from Asha Rao")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/files/v1")!.query.get("purpose")).toBe("review");

@@ -2434,9 +2434,16 @@ async fn files_upload_validate_store_and_download() {
     );
     let pdf = test_pdf("");
 
-    // happy path: stored once, hashed, downloadable by the owner
+    // employees only read their documents: HR and Admin add them
     let r = t
         .upload(Some(&emp), &own, "application/pdf", pdf.clone())
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert_eq!(count_files(&dir), 0);
+
+    // happy path: stored once, hashed, downloadable by the owner
+    let r = t
+        .upload(Some(&admin), &own, "application/pdf", pdf.clone())
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let version = r.body["data"]["file_version_id"]
@@ -2508,7 +2515,7 @@ async fn files_upload_validate_store_and_download() {
     let (st, _, _) = t.fetch(&emp, "/v1/files/not-a-uuid").await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
 
-    // rights: payslips are payroll-only; documents only for yourself
+    // rights: payslips are payroll-only; documents are added by HR
     let r = t
         .upload(
             Some(&emp),
@@ -2537,7 +2544,7 @@ async fn files_upload_validate_store_and_download() {
         0, 0, 9, 0, 0, 0, 9,
     ];
     let r = t
-        .upload(Some(&emp), &own, "application/pdf", png.to_vec())
+        .upload(Some(&admin), &own, "application/pdf", png.to_vec())
         .await;
     assert_eq!(
         (r.status, r.body["error"]["code"].as_str()),
@@ -2547,7 +2554,7 @@ async fn files_upload_validate_store_and_download() {
     );
     let r = t
         .upload(
-            Some(&emp),
+            Some(&admin),
             &own,
             "application/pdf",
             test_pdf("/OpenAction << /S /JavaScript /JS (app.alert(1)) >>"),
@@ -2564,13 +2571,15 @@ async fn files_upload_validate_store_and_download() {
 
     // request-level edges
     let r = t
-        .upload(Some(&emp), &own, "text/plain", b"hello".to_vec())
+        .upload(Some(&admin), &own, "text/plain", b"hello".to_vec())
         .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let r = t.upload(Some(&emp), &own, "application/pdf", vec![]).await;
+    let r = t
+        .upload(Some(&admin), &own, "application/pdf", vec![])
+        .await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
     let r = t
-        .upload(Some(&emp), &own, "application/pdf", vec![b'%'; 5_000_001])
+        .upload(Some(&admin), &own, "application/pdf", vec![b'%'; 5_000_001])
         .await;
     assert_eq!(
         (r.status, r.body["error"]["code"].as_str()),
@@ -2705,8 +2714,9 @@ async fn bank_proof_upload_lets_the_bank_request_through() {
         return;
     };
     let admin = t.admin().await;
-    let (asha, emp) = t.employee(&admin, "B001").await;
-    let (_ravi, other) = t.employee(&admin, "B002").await;
+    // Employees no longer send bank details; HR still asks an Admin for their own.
+    let (_lead, _member, employee, hr) = t.reporting_lines(&admin).await;
+    let (owner, emp, other) = (hr.id.clone(), hr.cookie.clone(), employee.cookie.clone());
     let up = |c: String| {
         let t = &t;
         async move {
@@ -2735,11 +2745,11 @@ async fn bank_proof_upload_lets_the_bank_request_through() {
     // the validated proof is the record's current version
     let proof = up(emp.clone()).await;
     let current: bool = sqlx::query_scalar(
-        "select r.current_version_id = v.id and r.owner_employee_id = $2 from hrms.file_versions v
+        "select r.current_version_id = v.id and r.owner_employee_id = $2::uuid from hrms.file_versions v
            join hrms.file_records r on r.id = v.file_record_id where v.id = $1::uuid",
     )
     .bind(&proof)
-    .bind(asha)
+    .bind(&owner)
     .fetch_one(&t.pool)
     .await
     .unwrap();
@@ -2747,6 +2757,10 @@ async fn bank_proof_upload_lets_the_bank_request_through() {
 
     // someone else's proof is refused; your own goes through
     let foreign = up(other.clone()).await;
+    let r = t
+        .rpc("save_bank_details_request", args(&foreign), &other)
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     let r = t
         .rpc("save_bank_details_request", args(&foreign), &emp)
         .await;
@@ -4955,12 +4969,27 @@ async fn outdoor_punch_in_waits_for_hr_approval_then_counts() {
     let r = t
         .rpc(
             "outdoor_punch_in",
-            json!({ "p_reason": "Client visit at Anna Nagar", "p_photo_file_version_id": ver }),
+            json!({ "p_reason": "Client visit at Anna Nagar", "p_photo_file_version_id": ver,
+        "p_latitude": 13.08, "p_longitude": 80.27 }),
             &other.cookie,
         )
         .await;
     assert_eq!(
         r.body["error"]["field_errors"]["photo"], "Take the photo again",
+        "{}",
+        r.body
+    );
+    // No location, no punch-in.
+    let r = t
+        .rpc(
+            "outdoor_punch_in",
+            json!({ "p_reason": "Client visit at Anna Nagar", "p_photo_file_version_id": ver }),
+            &member.cookie,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(
+        r.body["error"]["field_errors"]["location"].is_string(),
         "{}",
         r.body
     );
@@ -4978,7 +5007,8 @@ async fn outdoor_punch_in_waits_for_hr_approval_then_counts() {
     let r = t
         .rpc(
             "outdoor_punch_in",
-            json!({ "p_reason": "Client visit again", "p_photo_file_version_id": ver }),
+            json!({ "p_reason": "Client visit again", "p_photo_file_version_id": ver,
+        "p_latitude": 13.08, "p_longitude": 80.27 }),
             &member.cookie,
         )
         .await;

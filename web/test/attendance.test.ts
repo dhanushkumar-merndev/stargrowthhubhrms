@@ -42,7 +42,7 @@ describe("dayStatus", () => {
   it("source and leave labels", () => {
     expect(sourceLabel("manual")).toMatch(/correction/);
     expect(sourceLabel(null)).toBe("Location verified");
-    expect(leaveSlotLabel(1)).toBe("AM leave");
+    expect(leaveSlotLabel(1)).toBe("Morning shift off");
     expect(leaveSlotLabel(3)).toBe("Full-day leave");
     expect(leaveSlotLabel(0)).toBe("");
   });

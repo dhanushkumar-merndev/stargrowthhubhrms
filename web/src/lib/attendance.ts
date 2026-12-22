@@ -35,6 +35,8 @@ export interface DayRow {
   permission?: { from_at: string; to_at: string } | null;
   /** A half day HR marked. */
   half_day_mark?: "first" | "second" | null;
+  /** Leave asked for a day that is not covered by approved leave. */
+  leave_request?: { id: string; state: string; category: "paid" | "unpaid" | "medical" | null; name: string } | null;
 }
 
 export interface Totals {
@@ -65,7 +67,7 @@ export type DayKind = "present" | "late" | "absent" | "holiday" | "paid" | "unpa
 export const DAY_KIND: Record<DayKind, { label: string; dot: string; cell: string }> = {
   present: { label: "Present", dot: "bg-[#2c8a5a]", cell: "" },
   late: { label: "Late", dot: "bg-[#e0a31f]", cell: "" },
-  absent: { label: "Absent", dot: "bg-[#d2334b]", cell: "" },
+  absent: { label: "To fix", dot: "bg-[#d2334b]", cell: "" },
   holiday: { label: "Holiday", dot: "bg-[#975ebc]", cell: "bg-[#f4ebfa] text-[#6d3a94]" },
   paid: { label: "Paid leave", dot: "bg-[#3f78bd]", cell: "bg-[#e8f0fa] text-[#295a95]" },
   unpaid: { label: "Unpaid leave", dot: "bg-[#8a6a55]", cell: "bg-[#f3ebe4] text-[#694b38]" },
@@ -84,7 +86,8 @@ export function dayKinds(r: DayRow): DayKind[] {
   else if (r.half_day_mark) out.push("half");
   if (r.permission) out.push("permission");
   if (r.status === "present" || r.status === "in_progress") out.push(r.is_late && !r.late_excused ? "late" : "present");
-  else if (r.status === "absent" || r.status === "needs_correction") out.push("absent");
+  else if (r.status === "absent") out.push("unpaid");
+  else if (r.status === "needs_correction") out.push("absent");
   else if (r.status === "not_yet_in") out.push("late");
   return out;
 }
@@ -105,7 +108,7 @@ export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_la
     case "needs_correction":
       return { label: "Needs correction", tone: "error" };
     case "absent":
-      return { label: "Absent", tone: "error" };
+      return { label: "Unpaid leave", tone: "error" };
     case "leave":
       return { label: r.leave_category ? DAY_KIND[r.leave_category].label : "Leave", tone: "info" };
     case "holiday":
@@ -139,7 +142,15 @@ export function sourceLabel(source: string | null | undefined): string {
 }
 
 export function leaveSlotLabel(slots: number): string {
-  return slots === 1 ? "AM leave" : slots === 2 ? "PM leave" : slots === 3 ? "Full-day leave" : "";
+  return slots === 1 ? "Morning shift off" : slots === 2 ? "Afternoon shift off" : slots === 3 ? "Full-day leave" : "";
+}
+
+/** Why a missed day is unpaid when leave was asked for it. */
+export function leaveNote(r: Pick<DayRow, "status" | "leave_request">): string {
+  const q = r.leave_request;
+  if (!q || r.status !== "absent") return "";
+  if (q.state === "rejected") return `${q.name} was not approved`;
+  return `${q.name} is waiting for approval`;
 }
 
 /** "7h 05m", "45m", "0m"; negative values are shown as their magnitude. */

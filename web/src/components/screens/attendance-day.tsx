@@ -4,7 +4,7 @@
 // related requests, with shortcuts to fix it.
 
 import Link from "next/link";
-import { clock, dayLabel, dayStatus, duration, leaveSlotLabel, sourceLabel, type DayRow } from "@/lib/attendance";
+import { clock, dayLabel, dayStatus, duration, leaveNote, leaveSlotLabel, sourceLabel, type DayRow } from "@/lib/attendance";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { HalfDayNotice } from "./half-day";
@@ -52,6 +52,7 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
                 </div>
                 <StatusChip {...dayStatus(d)} />
               </div>
+              {leaveNote(d) && <p className="mt-2 text-body-md text-text-secondary">{leaveNote(d)}. Until it is approved the day is unpaid.</p>}
               <dl className="mt-4 grid grid-cols-2 gap-3 text-body-md">
                 <Item k="Punched in" v={clock(d.effective_in_at, d.timezone)} />
                 <Item k="Punched out" v={clock(d.effective_out_at, d.timezone)} />

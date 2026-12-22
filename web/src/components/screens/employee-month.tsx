@@ -3,7 +3,7 @@
 // Employee page → "Attendance" tab (HR/Admin): monthly overview, daily
 // punches, late marks, and the salary estimate. Figures come from
 // get_month_summary, which counts machine punches, app check-ins, leave and
-// the shift's grace (every 4 unexcused late days = 1 day of salary).
+// the shift's grace. What a late arrival costs is set in Payroll.
 
 import { useState } from "react";
 import { duration, monthRange } from "@/lib/attendance";
@@ -11,7 +11,7 @@ import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
 import { Art, ErrorState, KeyValue, LoadingState, SectionCard } from "../ui";
 import { EmployeeAttendance } from "./employee-attendance";
-import { PayCard } from "./month-pay";
+import { PayCard, dayCount, lateRuleText } from "./month-pay";
 
 export type MonthSummary = {
   month: string;
@@ -24,7 +24,15 @@ export type MonthSummary = {
   late_days: number;
   excused_late_days: number;
   late_penalty_days: number;
-  lates_until_next_cut: number;
+  /** "time": only the time missed is cut. "four_lates": 4 late days cut 1 day. "none": no cut. */
+  late_rule?: "time" | "four_lates" | "none";
+  late_seconds?: number;
+  permission_seconds?: number;
+  permission_days?: number | string;
+  additions?: number | string;
+  other_cuts?: number | string;
+  adjustments?: { id: string; label: string; amount: number | string }[];
+  lates_until_next_cut: number | null;
   unpaid_with_permission_days: number;
   unpaid_without_permission_days: number;
   paid_leave_days: number;
@@ -45,12 +53,9 @@ export type MonthSummary = {
 };
 
 const num = (v: number | string | null | undefined) => (v == null ? 0 : Number(v));
-const days = (v: number | string | null | undefined) => {
-  const n = num(v);
-  return `${n % 1 ? n.toFixed(1) : n} ${n === 1 ? "day" : "days"}`;
-};
+const days = dayCount;
 
-export function EmployeeMonth({ employeeId, today, canSeePay, own = false }: { employeeId: string; today: string; canSeePay: boolean; own?: boolean }) {
+export function EmployeeMonth({ employeeId, today, canSeePay, own = false, canEdit = false }: { employeeId: string; today: string; canSeePay: boolean; own?: boolean; canEdit?: boolean }) {
   const [delta, setDelta] = useState(0);
   const m = monthRange(today, delta);
   const q = useRpc<MonthSummary>("get_month_summary", { p_employee_id: employeeId, p_month: m.from }, { keepPreviousData: false });
@@ -86,11 +91,11 @@ export function EmployeeMonth({ employeeId, today, canSeePay, own = false }: { e
             <AttendanceMetric art="event_available" label="Days worked" value={String(s.worked_days ?? s.present_days)} note={`${s.worked_days ?? s.present_days} of ${s.workdays_so_far ?? "—"} workdays`} />
             <AttendanceMetric art="timer" label="Hours worked" value={duration(s.worked_seconds ?? 0)} note={`Counted up to ${s.counted_to}`} />
             <AttendanceMetric art="schedule" label="Late arrivals" value={String(s.late_days + s.excused_late_days)} note={`${s.late_days} unexcused · ${s.excused_late_days} excused`} />
-            <AttendanceMetric art="event_busy" label="Absent (no leave)" value={days(s.unpaid_without_permission_days)} note="Excludes approved leave" />
+            <AttendanceMetric art="event_busy" label="Unpaid leave" value={days(num(s.unpaid_without_permission_days) + num(s.unpaid_with_permission_days))} note="Days without approved paid leave" />
           </section>
         </>
       )}
-      <EmployeeAttendance employeeId={employeeId} from={m.from} to={m.to < today ? m.to : today} own={own} />
+      <EmployeeAttendance employeeId={employeeId} from={m.from} to={m.to < today ? m.to : today} own={own} edit={canEdit ? { today, onChanged: () => void q.mutate() } : undefined} />
       {s && (
         <div className="grid items-start gap-3 lg:grid-cols-2">
           <SectionCard>
@@ -98,9 +103,10 @@ export function EmployeeMonth({ employeeId, today, canSeePay, own = false }: { e
             {num(s.paid_leave_days) + num(s.medical_leave_days) > 0 && (
               <KeyValue k="Paid leave" v={days(num(s.paid_leave_days) + num(s.medical_leave_days))} />
             )}
-            {num(s.unpaid_with_permission_days) > 0 && <KeyValue k="Unpaid leave" v={days(s.unpaid_with_permission_days)} />}
+            {num(s.unpaid_with_permission_days) > 0 && <KeyValue k="Unpaid leave, asked for" v={days(s.unpaid_with_permission_days)} />}
+            {num(s.permission_seconds) > 0 && <KeyValue k="Permission" v={duration(s.permission_seconds)} />}
             {num(s.outside_days) + num(s.wfh_days) > 0 && <KeyValue k="Outside work / WFH" v={days(num(s.outside_days) + num(s.wfh_days))} />}
-            {num(s.paid_leave_days) + num(s.medical_leave_days) + num(s.unpaid_with_permission_days) + num(s.outside_days) + num(s.wfh_days) === 0 && <p className="text-body-md text-text-secondary">No leave or outside-work days this month.</p>}
+            {num(s.paid_leave_days) + num(s.medical_leave_days) + num(s.unpaid_with_permission_days) + num(s.outside_days) + num(s.wfh_days) + num(s.permission_seconds) === 0 && <p className="text-body-md text-text-secondary">No leave or outside-work days this month.</p>}
           </SectionCard>
           <SectionCard>
             <h3 className="mb-2 text-title-sm font-semibold">Late arrivals and deductions</h3>
@@ -108,8 +114,8 @@ export function EmployeeMonth({ employeeId, today, canSeePay, own = false }: { e
             {s.excused_late_days > 0 && <KeyValue k="Excused (approved request)" v={String(s.excused_late_days)} />}
             <KeyValue k="Salary days cut for lates" v={days(s.late_penalty_days)} />
             <p className="mt-2 text-body-sm text-text-secondary">
-              Late = punched in after the shift start plus its grace. Every 4 unexcused late days in a month cut 1 day of salary
-              {s.late_days % 4 ? ` · ${s.lates_until_next_cut} more until the next cut` : ""}.
+              {lateRuleText(s.late_rule)}
+              {s.lates_until_next_cut != null && s.late_days % 4 ? ` ${s.lates_until_next_cut} more until the next cut.` : ""}
             </p>
           </SectionCard>
           {canSeePay && <PayCard s={s} today={today} noSalary="No monthly salary is set. Add it in the Pay tab." />}

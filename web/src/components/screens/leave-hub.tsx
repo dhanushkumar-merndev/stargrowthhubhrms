@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Balances, LeaveType } from "@/lib/leave";
-import { daysLabel, needsCertificate } from "@/lib/leave";
+import { daysLabel, halfDayType, needsCertificate } from "@/lib/leave";
 import { useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
@@ -40,12 +40,16 @@ export function askTiles(types: LeaveType[], balances: Balances | undefined): As
   const leave = [...types].sort((a, b) => order(a) - order(b)).map((t): Ask => {
     const left = balances?.balances.find((b) => b.leave_type.id === t.id)?.available_units;
     const medical = t.attachment_class === "medical";
-    const hint = needsCertificate(t) && medical ? "Certificate needed" : !t.paid ? "No salary for these days" : left != null ? `${daysLabel(left)} left` : "";
+    const hint = needsCertificate(t) && medical ? (left != null ? `${daysLabel(left)} left · certificate needed` : "Certificate needed") : !t.paid ? "Salary is cut" : left != null ? `${daysLabel(left)} left` : "";
     return { id: t.id, label: t.name, hint, art: medical ? "medical" : t.paid ? "beach" : "event_busy" };
   });
+  const half: Ask[] = halfDayType(types, balances) ? [{ id: "half", label: "Half day", hint: "Morning or afternoon shift", art: "contrast" }] : [];
+  const unpaid = types.filter((t) => !t.paid && t.attachment_class !== "medical").map((t) => t.id);
   return [
-    ...leave,
-    { id: "permission", label: "Permission", hint: "A few hours off", art: "schedule" },
+    ...leave.filter((t) => !unpaid.includes(t.id)),
+    ...half,
+    ...leave.filter((t) => unpaid.includes(t.id)),
+    { id: "permission", label: "Permission", hint: "A few hours · salary is cut", art: "schedule" },
     { id: "wfh", label: "Work from home", hint: "", art: "home" },
     { id: "comp_off", label: "Comp-off", hint: "Worked on a day off", art: "event_available" },
   ];
@@ -92,6 +96,8 @@ function Apply({ initial }: { initial?: string }) {
             <PermissionForm embedded />
           ) : picked.id === "wfh" || picked.id === "comp_off" ? (
             <AttendanceRequestForm kind={picked.id} embedded />
+          ) : picked.id === "half" ? (
+            <LeaveApply embedded half />
           ) : (
             <LeaveApply embedded initialType={picked.id} />
           )}

@@ -32,7 +32,7 @@ export function csvCell(v: unknown): string {
 }
 
 export function reportCsv(rows: ReportRow[]): string {
-  const head = ["Employee code", "Name", "Present days", "Late days", "Absent days", "Leave days", "Worked hours", "Required hours", "Short hours"];
+  const head = ["Employee code", "Name", "Present days", "Late days", "Unpaid leave days", "Leave days", "Worked hours", "Required hours", "Short hours"];
   const h = (s: number) => (Math.round((s / 3600) * 100) / 100).toFixed(2);
   const lines = rows.map((r) =>
     [
@@ -143,7 +143,7 @@ export function HoursReport({ now = new Date(), initial = {} }: { now?: Date; in
                         <span className="block text-title-sm font-semibold">{r.employee.name}</span>
                         <span className="block text-body-md text-text-secondary">
                           {r.employee.code} · {duration(r.totals.credited_seconds)} / {duration(r.totals.required_seconds)} · late{" "}
-                          {r.totals.late_days} · absent {r.totals.absent_days}
+                          {r.totals.late_days} · unpaid leave {r.totals.absent_days}
                         </span>
                       </span>
                       <Glyph name="expand_more" className={open === r.employee.id ? "rotate-180" : ""} />

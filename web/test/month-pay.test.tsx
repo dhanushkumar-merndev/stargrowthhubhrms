@@ -30,7 +30,9 @@ describe("Pay from days worked", () => {
     expect(await screen.findByText("₹12,000")).toBeInTheDocument();
     expect(screen.getByText("12 days × ₹1,000 a day")).toBeInTheDocument();
     expect(screen.getByText("Late cut (4 late)")).toBeInTheDocument();
-    expect(screen.queryByText("Unpaid leave")).not.toBeInTheDocument();
+    expect(screen.getByText("Unpaid leave")).toBeInTheDocument();
+    expect(screen.queryByText(/^Permission/)).not.toBeInTheDocument(); // nothing cut for it, so not listed
+    expect(screen.queryByRole("button", { name: /Add a bonus/ })).not.toBeInTheDocument();
     expect(calls.find((c) => c.path === "/rpc/get_month_summary")!.body).toEqual({ p_employee_id: null, p_month: "2026-11-01" });
     await user.click(screen.getByRole("button", { name: "Previous month" }));
     expect(screen.getByText("October 2026")).toBeInTheDocument();
@@ -58,8 +60,39 @@ describe("Pay from days worked", () => {
     expect(within(screen.getByRole("dialog", { name: "Ravi K" })).getByText("12 days × ₹1,000 a day")).toBeInTheDocument();
   });
 
+  it("late and permission time cut only the time missed", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_month_summary": () => ok(pay({ late_rule: "time", late_seconds: 2700, late_penalty_days: 0.09, permission_seconds: 7200, permission_days: 0.25, unpaid_without_permission_days: 0 })) });
+    wrap(<MonthPay now={NOW} />);
+    expect(await screen.findByText("Late (45m)")).toBeInTheDocument();
+    expect(screen.getByText("Permission (2h 00m)")).toBeInTheDocument();
+    expect(screen.getByText("− 0.25 days")).toBeInTheDocument();
+  });
+
+  it("HR adds a bonus and removes it again", async () => {
+    const user = userEvent.setup();
+    let adjustments: unknown[] = [];
+    const calls = mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("hr")),
+      "/rpc/get_month_summary": () => ok(pay({ adjustments })),
+      "/rpc/save_pay_adjustment": () => ((adjustments = [{ id: "a1", label: "Diwali bonus", amount: 1500 }]), ok({})),
+      "/rpc/remove_pay_adjustment": () => ((adjustments = []), ok({})),
+    });
+    wrap(<MonthPay employeeId="e2" canEdit now={NOW} />);
+    await user.click(await screen.findByRole("button", { name: "Add a bonus or a cut" }));
+    const sheet = within(screen.getByRole("dialog"));
+    await user.type(sheet.getByLabelText("For"), "Diwali bonus");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    expect(sheet.getByText("Enter an amount, like 1500.")).toBeInTheDocument();
+    await user.type(sheet.getByLabelText("Amount (₹)"), "1,500");
+    await user.click(sheet.getByRole("button", { name: "Save" }));
+    await user.click(await screen.findByRole("button", { name: "Remove Diwali bonus" }));
+    expect(calls.find((c) => c.path === "/rpc/save_pay_adjustment")!.body).toEqual({ p_employee_id: "e2", p_month: "2026-11-01", p_label: "Diwali bonus", p_amount: 1500 });
+    await screen.findByText("Unpaid leave");
+    expect(calls.find((c) => c.path === "/rpc/remove_pay_adjustment")!.body).toEqual({ p_id: "a1" });
+  });
+
   it("the Excel rows carry numbers", () => {
-    expect(salaryRows([person("E2", "Ravi K")])[1]).toEqual(["E2", "Ravi K", 30000, 8, 1, 0, 1, 1, 12, 12000]);
+    expect(salaryRows([person("E2", "Ravi K")])[1]).toEqual(["E2", "Ravi K", 30000, 8, 1, 1, 0, 1, 12, 0, 0, 12000]);
   });
 });
 

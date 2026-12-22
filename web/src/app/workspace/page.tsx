@@ -1,7 +1,6 @@
-import { WorkspaceScreen } from "@/components/screens/admin-policy";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Workspace · HRMS" };
-
+// Home → Team shows the same numbers; old links land there.
 export default function Page() {
-  return <WorkspaceScreen />;
+  redirect("/home");
 }

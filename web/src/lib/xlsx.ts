@@ -139,7 +139,7 @@ export function attendanceRows(rows: DayRow[], totals: Totals, today: string): C
     ATTENDANCE_HEADER,
     ...days,
     [],
-    ["Total", `${totals.present_days ?? 0} present · ${totals.late_days ?? 0} late · ${totals.absent_days ?? 0} absent`, "", "", hours(totals.credited_seconds), hours(totals.required_seconds), hours(totals.shortfall_seconds), "", ""],
+    ["Total", `${totals.present_days ?? 0} present · ${totals.late_days ?? 0} late · ${totals.absent_days ?? 0} unpaid leave`, "", "", hours(totals.credited_seconds), hours(totals.required_seconds), hours(totals.shortfall_seconds), "", ""],
   ];
 }
 

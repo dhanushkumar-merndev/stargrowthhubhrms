@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Offices, Organization, Roles, Shifts } from "@/components/screens/admin-org";
-import { AnnouncementNew, Audit, Jobs, LeavePolicies, OutsideWork, SheetSyncScreen, WorkspaceScreen } from "@/components/screens/admin-policy";
+import { AnnouncementNew, Audit, Jobs, LeavePolicies, OutsideWork, SheetSyncScreen } from "@/components/screens/admin-policy";
 import { ReauthHost } from "@/components/reauth";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
@@ -160,7 +160,7 @@ describe("Leave policies", () => {
     { id: "lt1", code: "CL", name: "Casual leave", paid: true, half_day_allowed: true, requires_attachment: false, attachment_class: null, max_consecutive_days: null, advance_notice_days: 1, backdate_days: 7, active: true, version: 1 },
     { id: "lt2", code: "LOP", name: "Loss of pay", paid: false, half_day_allowed: true, requires_attachment: false, attachment_class: null, max_consecutive_days: null, advance_notice_days: 0, backdate_days: null, active: true, version: 1 },
   ];
-  it("sets a draft entitlement in half-day units and publishes it", async () => {
+  it("sets the days for a year in half-day units and saves them in one step", async () => {
     let policies: unknown[] = [];
     const calls = mockFetch({
       ...session("hr"),
@@ -168,24 +168,23 @@ describe("Leave policies", () => {
       "/rpc/list_leave_policies": () => ok({ leave_year: 2026, leave_year_start_month: 1, policies }),
       "/rpc/save_leave_policy": () => {
         policies = [{ id: "p1", leave_type: { id: "lt1", code: "CL", name: "Casual leave", paid: true }, annual_units: 15, carry_cap_units: null, carry_expiry_months: null, prorata: true, state: "draft", published_at: null }];
-        return ok({ id: "p1" });
+        return ok({ id: "p1", state: "draft" });
       },
       "/rpc/publish_leave_policy": () => ok({}),
     });
     wrap(<LeavePolicies now={NOW} />);
     await screen.findByText("Casual leave");
     expect(screen.queryByText("Loss of pay")).toBeNull(); // unpaid types have no entitlement
-    await userEvent.click(screen.getByRole("button", { name: "Set entitlement" }));
+    await userEvent.click(screen.getByRole("button", { name: "Set days" }));
     await userEvent.type(within(dialog()).getByLabelText("Days per year"), "7.3");
-    await userEvent.click(within(dialog()).getByRole("button", { name: "Save draft" }));
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
     expect(await within(dialog()).findByText(/in halves/)).toBeInTheDocument();
     await userEvent.clear(within(dialog()).getByLabelText("Days per year"));
     await userEvent.type(within(dialog()).getByLabelText("Days per year"), "7.5");
-    await userEvent.click(within(dialog()).getByRole("button", { name: "Save draft" }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/save_leave_policy")?.body).toEqual({ p_leave_type_id: "lt1", p_leave_year: 2026, p_annual_units: 15, p_carry_cap_units: null, p_carry_expiry_months: null, p_prorata: true }));
-    await userEvent.click(await screen.findByRole("button", { name: "Publish" }));
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/save_leave_policy")?.body).toEqual({ p_leave_type_id: "lt1", p_leave_year: 2026, p_annual_units: 15, p_carry_cap_units: null, p_carry_expiry_months: null, p_prorata: true, p_monthly: true }));
     await waitFor(() => expect(calls.find((c) => c.path === "/rpc/publish_leave_policy")?.body).toEqual({ p_policy_id: "p1" }));
-    expect(await screen.findByText(/Casual leave for 2026 published/)).toBeInTheDocument();
+    expect(await screen.findByText(/Casual leave for 2026 saved/)).toBeInTheDocument();
   });
 
   const holidays = (over: Record<string, unknown> = {}) => ({ year: 2026, target: 12, can_manage: true, can_set_weekly_off: true, saturday_off_weeks: 0b1010, published_count: 1, holidays: [{ id: "h1", date: "2026-01-26", name: "Republic Day", state: "published", version: 1, office_id: null, office_name: null, source: null }, { id: "h2", date: "2026-12-25", name: "Christmas", state: "draft", version: 1, office_id: null, office_name: null, source: null }], ...over });
@@ -217,9 +216,31 @@ describe("Leave policies", () => {
     await userEvent.clear(date);
     await userEvent.type(date, "2027-01-01");
     await userEvent.type(within(dialog()).getByLabelText("Name"), "New Year");
-    await userEvent.click(within(dialog()).getByRole("button", { name: "Save draft" }));
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
     expect(await within(dialog()).findByText("Choose a date in 2026.")).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/rpc/save_holiday")).toBe(false);
+  });
+  it("holidays: adding one publishes it, a coming one can be removed after a second tap", async () => {
+    const calls = mockFetch({
+      ...session("hr"),
+      "/rpc/list_holidays": () => ok(holidays({ holidays: [{ id: "h1", date: "2026-01-26", name: "Republic Day", state: "published", version: 1, office_id: null, office_name: null, source: null }, { id: "h2", date: "2026-12-25", name: "Christmas", state: "published", version: 1, office_id: null, office_name: null, source: null }] })),
+      "/rpc/list_holiday_suggestions": () => ok({ last_fetched_at: null, suggestions: [] }),
+      "/rpc/list_org_structure": () => ok(structure),
+      "/rpc/save_holiday": () => ok({ id: "h9" }),
+      "/rpc/publish_holidays": () => ok({}),
+      "/rpc/remove_holiday": () => ok({}),
+    });
+    wrap(<LeavePolicies initialTab="holidays" now={NOW} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Add holiday" }));
+    await userEvent.clear(within(dialog()).getByLabelText("Date"));
+    await userEvent.type(within(dialog()).getByLabelText("Date"), "2026-12-24");
+    await userEvent.type(within(dialog()).getByLabelText("Name"), "Founders Day");
+    await userEvent.click(within(dialog()).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/publish_holidays")?.body).toEqual({ p_ids: ["h9"] }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove" })); // only the coming one, not January's
+    expect(calls.some((c) => c.path === "/rpc/remove_holiday")).toBe(false);
+    await userEvent.click(screen.getByRole("button", { name: "Yes, remove" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/remove_holiday")?.body).toEqual({ p_id: "h2" }));
   });
   it("HR without manage rights sees the list but no edit controls", async () => {
     mockFetch({ ...session("hr"), "/rpc/list_holidays": () => ok(holidays({ can_manage: false, can_set_weekly_off: false })), "/rpc/list_org_structure": () => ok(structure) });
@@ -334,25 +355,5 @@ describe("Announcement", () => {
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("Sent to 1 person.")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/rpc/publish_announcement")?.body).toEqual({ p_title: "Office closed Friday", p_body: null, p_team_id: "t1" });
-  });
-});
-
-describe("Workspace", () => {
-  const summary = { scope: "organization", pending_reviews: 3, unassigned_reviews: 2, missed_punches_7d: 1, team_today: { total: 10, on_time: 6, late: 1, not_yet_in: 2, out_of_office: 1 }, storage: { budget_bytes: 1000, used_bytes: 100, reserved_bytes: 0 }, admin_tasks: [{ label: "Publish holidays", href: "/admin/leave-policies?tab=holidays", count: 2 }], week: { from: "2026-11-09", to: "2026-11-15", totals: { present_days: 40, absent_days: 2, late_days: 3, leave_days: 1, wfh_days: 2, outside_days: 0, shortfall_seconds: 5400 } } };
-  it("Admin sees unassigned reviews, storage and tasks", async () => {
-    mockFetch({ ...session(), "/rpc/get_workspace_summary": () => ok(summary) });
-    wrap(<WorkspaceScreen />);
-    expect(await screen.findByText("Unassigned reviews")).toBeInTheDocument();
-    expect(screen.getByText("1.5 h")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Publish holidays" })).toHaveAttribute("href", "/admin/leave-policies?tab=holidays");
-    expect(screen.getByText(/100 B of 1000 B/)).toBeInTheDocument();
-  });
-  it("HR does not see Admin-only tiles", async () => {
-    mockFetch({ ...session("hr"), "/rpc/get_workspace_summary": () => ok(summary) });
-    wrap(<WorkspaceScreen />);
-    await screen.findByText("Waiting for review");
-    expect(screen.queryByText("Unassigned reviews")).toBeNull();
-    expect(screen.queryByText(/100 B of 1000 B/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Outside work" })).toBeInTheDocument();
   });
 });

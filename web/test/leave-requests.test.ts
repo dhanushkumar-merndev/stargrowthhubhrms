@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   type LeaveType,
   balanceAfter,
+  balancesOn,
   daysLabel,
   leaveFormErrors,
+  leaveYearOf,
   mapLeaveFields,
   normalizeSlots,
   slotOptions,
@@ -286,5 +288,24 @@ describe("payloads", () => {
     expect(returnReason(detail({ state: "returned", events }))).toBe("second");
     expect(returnReason(detail({ state: "submitted", events }))).toBeNull();
     expect(returnReason(detail({ state: "returned", events: [] }))).toBeNull();
+  });
+});
+
+describe("the balance on the day of the leave", () => {
+  const b = (year: number, available: number, later: number, monthly = true) => ({ leave_year: year, leave_year_start_month: 1, balances: [{ leave_type: { id: "pl" }, leave_year: year, available_units: available, later_units: later, monthly }] }) as never;
+  const left = (x: ReturnType<typeof balancesOn>) => x!.balances[0].available_units;
+  it("counts the monthly days that are added until then", () => {
+    expect(left(balancesOn(b(2027, 2, 22), "2027-01-20", "2026-12-22"))).toBe(2);
+    expect(left(balancesOn(b(2027, 2, 22), "2027-03-10", "2026-12-22"))).toBe(6);
+    expect(left(balancesOn(b(2027, 4, 12), "2027-12-01", "2027-06-15"))).toBe(16);
+    expect(left(balancesOn(b(2027, 4, 12), "2027-06-20", "2027-06-15"))).toBe(4);
+  });
+  it("leaves yearly days alone and waits for a complete date", () => {
+    expect(left(balancesOn(b(2027, 24, 0, false), "2027-09-01", "2027-01-02"))).toBe(24);
+    expect(left(balancesOn(b(2027, 2, 22), "", "2027-01-02"))).toBe(2);
+    expect(balancesOn(undefined, "2027-01-01", "2027-01-01")).toBeUndefined();
+  });
+  it("knows the leave year of a day", () => {
+    expect([leaveYearOf("2027-01-05", 1), leaveYearOf("2027-03-31", 4), leaveYearOf("2027-04-01", 4)]).toEqual([2027, 2026, 2027]);
   });
 });

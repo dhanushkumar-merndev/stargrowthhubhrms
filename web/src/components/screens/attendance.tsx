@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { clock, dayStatus, duration, leaveSlotLabel, monthRange, todayIn, type DayRow, type Totals } from "@/lib/attendance";
+import { clock, dayStatus, duration, leaveNote, leaveSlotLabel, monthRange, todayIn, type DayRow, type Totals } from "@/lib/attendance";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { attendanceFileName, attendanceRows, buildXlsx } from "@/lib/xlsx";
@@ -158,7 +158,7 @@ function TotalsCard({ totals, inProgress, needsCorrection }: { totals: Totals; i
   const progress = required <= 0 ? 0 : Math.min(1, worked / required);
   const counts: [number, string, Tone][] = [
     [n(totals.present_days), "Present", "success"],
-    [n(totals.absent_days), "Absent", n(totals.absent_days) > 0 ? "error" : "neutral"],
+    [n(totals.absent_days), "Unpaid leave", n(totals.absent_days) > 0 ? "error" : "neutral"],
     [n(totals.leave_days), "Leave", "info"],
   ];
   if (n(totals.late_days) > 0) counts.push([n(totals.late_days), "Late", "warning"]);
@@ -227,6 +227,7 @@ export function dayDetail(r: DayRow & { outside_reason?: string | null }): strin
   else if (r.is_required && r.start_at) parts.push(`Shift ${clock(r.start_at, tz)} – ${clock(r.end_at, tz)}`);
   const leave = leaveSlotLabel(r.leave_slots);
   if (leave) parts.push(leave);
+  if (leaveNote(r)) parts.push(leaveNote(r));
   return parts.join(" · ");
 }
 

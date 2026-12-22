@@ -55,11 +55,9 @@ const PART_OF: [string, string][] = [
   ["/work", "/tasks"],
   ["/policies", "/documents"],
   ["/payslips", "/salary"],
-  ["/people", "/employees"],
   ["/admin", "/action"],
   ["/reports", "/action"],
   ["/announcements", "/action"],
-  ["/workspace", "/action"],
 ];
 const under = (path: string, href: string) => path === href || path.startsWith(href + "/");
 

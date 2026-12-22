@@ -8,13 +8,16 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { monthRange, todayIn } from "@/lib/attendance";
+import { duration, monthRange, todayIn } from "@/lib/attendance";
 import { type Paged, money } from "@/lib/people";
 import { useSession } from "@/lib/session";
+import { rpc } from "@/lib/api";
 import { useRpc } from "@/lib/use-rpc";
 import { type Cell, buildXlsx } from "@/lib/xlsx";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LinkTabs, LoadingState, PageTitle, SectionCard, Sheet, StatusChip, TextField } from "../ui";
+import { useAction } from "../forms";
 import type { MonthSummary } from "./employee-month";
+import { AdjustPaySheet, LateRuleCard } from "./hr-edit";
 import { MonthNav } from "./month-calendar";
 
 export const PAYROLL_PAGES = [
@@ -25,12 +28,19 @@ export const PAYROLL_PAGES = [
 const num = (v: number | string | null | undefined) => (v == null ? 0 : Number(v));
 export const dayCount = (v: number | string | null | undefined) => {
   const n = num(v);
-  return `${n % 1 ? n.toFixed(1) : n} ${n === 1 ? "day" : "days"}`;
+  return `${Number(n.toFixed(2))} ${n === 1 ? "day" : "days"}`;
 };
+/** What a late arrival costs, in plain words. */
+export function lateRuleText(rule: MonthSummary["late_rule"]): string {
+  if (rule === "time") return "Coming late cuts only the time missed.";
+  if (rule === "none") return "Coming late does not cut salary.";
+  return "Every 4 late days cut 1 day.";
+}
+
 /** Pay for the days so far; a server without the figure still sends the month's estimate. */
 export const payOf = (s: MonthSummary) => s.earned_so_far ?? s.estimated_pay ?? null;
 
-export function PayCard({ s, today, title = "Pay", noSalary }: { s: MonthSummary; today: string; title?: string; noSalary: string }) {
+export function PayCard({ s, today, title = "Pay", noSalary, onRemove }: { s: MonthSummary; today: string; title?: string; noSalary: string; onRemove?: (id: string) => void }) {
   if (s.monthly_salary == null) {
     return (
       <SectionCard>
@@ -42,9 +52,9 @@ export function PayCard({ s, today, title = "Pay", noSalary }: { s: MonthSummary
   const open = s.month.slice(0, 7) === today.slice(0, 7);
   const cur = s.currency;
   const cuts: [string, number][] = [
-    ["Absent", num(s.unpaid_without_permission_days)],
-    ["Unpaid leave", num(s.unpaid_with_permission_days)],
-    [`Late cut (${s.late_days} late)`, num(s.late_penalty_days)],
+    ["Unpaid leave", num(s.unpaid_without_permission_days) + num(s.unpaid_with_permission_days)],
+    [`Permission (${duration(s.permission_seconds)})`, num(s.permission_days)],
+    [s.late_rule === "time" ? `Late (${duration(s.late_seconds)})` : `Late cut (${s.late_days} late)`, num(s.late_penalty_days)],
   ];
   return (
     <SectionCard>
@@ -62,23 +72,38 @@ export function PayCard({ s, today, title = "Pay", noSalary }: { s: MonthSummary
         {cuts.filter(([, n]) => n > 0).map(([k, n]) => (
           <KeyValue key={k} k={k} v={<span className="text-error">− {dayCount(n)}</span>} />
         ))}
+        {(s.adjustments ?? []).map((a) => (
+          <KeyValue key={a.id} k={a.label} v={<span className={num(a.amount) < 0 ? "text-error" : "text-success"}>{num(a.amount) < 0 ? "− " : "+ "}{money(Math.abs(num(a.amount)), cur)}</span>} />
+        ))}
+        {onRemove && (s.adjustments ?? []).map((a) => (
+          <button key={a.id} type="button" onClick={() => onRemove(a.id)} className="mr-4 inline-flex min-h-10 items-center text-body-md font-semibold text-primary">
+            Remove {a.label}
+          </button>
+        ))}
         {open && <KeyValue k="If no more days are missed" v={money(s.estimated_pay, cur)} />}
       </div>
       {num(s.no_shift_days) > 0 && (
         <p className="mt-2 text-body-sm text-error">No shift was set for {dayCount(s.no_shift_days)}, so they are counted as paid.</p>
       )}
-      <p className="mt-2 text-body-sm text-text-secondary">Weekly offs, holidays and paid or medical leave are paid. Every 4 late days cut 1 day.</p>
+      <p className="mt-2 text-body-sm text-text-secondary">Weekly offs, holidays and paid or medical leave are paid. {lateRuleText(s.late_rule)}</p>
     </SectionCard>
   );
 }
 
 /** One person's pay, month by month; without an id, the signed-in person's own. */
-export function MonthPay({ employeeId = null, now }: { employeeId?: string | null; now?: Date }) {
+export function MonthPay({ employeeId = null, now, canEdit = false }: { employeeId?: string | null; now?: Date; canEdit?: boolean }) {
   const { context } = useSession();
   const today = todayIn(context?.org.timezone ?? "Asia/Kolkata", now);
   const [delta, setDelta] = useState(0);
   const m = monthRange(today, delta);
   const q = useRpc<MonthSummary>("get_month_summary", { p_employee_id: employeeId, p_month: m.from });
+  const [adding, setAdding] = useState(false);
+  const a = useAction();
+  const remove = (id: string) =>
+    void a.run(async () => {
+      await rpc("remove_pay_adjustment", { p_id: id });
+      await q.mutate();
+    }, "Could not remove it.");
   return (
     <section aria-label="Pay for the month" className="flex flex-col gap-2">
       <div className="flex items-center justify-end gap-1">
@@ -89,7 +114,25 @@ export function MonthPay({ employeeId = null, now }: { employeeId?: string | nul
       ) : !q.data ? (
         <LoadingState />
       ) : (
-        <PayCard s={q.data} today={today} title={employeeId ? "Pay" : "My pay"} noSalary={employeeId ? "Set the monthly salary to see the pay." : "Your monthly salary is not set yet. Ask HR."} />
+        <PayCard s={q.data} today={today} title={employeeId ? "Pay" : "My pay"} noSalary={employeeId ? "Set the monthly salary to see the pay." : "Your monthly salary is not set yet. Ask HR."} onRemove={employeeId && canEdit ? remove : undefined} />
+      )}
+      {a.error && <Banner>{a.error}</Banner>}
+      {employeeId && canEdit && q.data?.monthly_salary != null && (
+        <Button variant="outlined" onClick={() => setAdding(true)}>
+          Add a bonus or a cut
+        </Button>
+      )}
+      {employeeId && adding && (
+        <AdjustPaySheet
+          employeeId={employeeId}
+          month={m.from}
+          monthLabel={m.label}
+          onClose={() => setAdding(false)}
+          onSaved={async () => {
+            setAdding(false);
+            await q.mutate();
+          }}
+        />
       )}
     </section>
   );
@@ -104,17 +147,19 @@ type PaySheet = Paged<PayRow> & { totals?: { earned_so_far?: number | string; es
 
 export function salaryRows(rows: PayRow[]): Cell[][] {
   return [
-    ["ID", "Name", "Monthly salary", "Days worked", "Paid leave", "Unpaid leave", "Absent", "Late cut", "Paid days", "Pay"],
+    ["ID", "Name", "Monthly salary", "Days worked", "Paid leave", "Unpaid leave", "Permission", "Late", "Paid days", "Added", "Other cuts", "Pay"],
     ...rows.map((r): Cell[] => [
       r.employee.code,
       r.employee.name,
       r.monthly_salary == null ? "Not set" : num(r.monthly_salary),
       num(r.worked_days ?? r.present_days),
       num(r.paid_leave_days) + num(r.medical_leave_days),
-      num(r.unpaid_with_permission_days),
-      num(r.unpaid_without_permission_days),
+      num(r.unpaid_with_permission_days) + num(r.unpaid_without_permission_days),
+      num(r.permission_days),
       num(r.late_penalty_days),
       r.paid_days == null ? "" : num(r.paid_days),
+      num(r.additions),
+      num(r.other_cuts),
       payOf(r) == null ? "" : num(payOf(r)),
     ]),
   ];
@@ -187,6 +232,7 @@ export function PayrollSalary({ now }: { now?: Date }) {
               ))}
               {rows.length === 0 && <li className="px-5 py-6 text-center text-text-secondary">No one by that name.</li>}
             </ul>
+            <LateRuleCard onSaved={() => void q.mutate()} />
           </>
         )}
       </div>

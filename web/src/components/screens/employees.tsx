@@ -8,8 +8,10 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, newOperationId, post, rpc } from "@/lib/api";
 import { dayLabel, todayIn } from "@/lib/attendance";
+import { uploadFile } from "@/lib/files";
 import type { LeaveType } from "@/lib/leave";
 import {
+  type BankForm,
   type EmployeeRow,
   type ImportPlan,
   type ImportRow,
@@ -20,7 +22,11 @@ import {
   type PrivateKey,
   type Ref,
   type Salary,
+  type WorkFacts,
+  EMPLOYMENT,
+  NEW_EMPLOYEE,
   PRIVATE_FIELDS,
+  bankErrors,
   countKind,
   daysToUnits,
   EMAIL,
@@ -40,13 +46,14 @@ import { employeeSignInUrl } from "@/lib/routing";
 import { useSession } from "@/lib/session";
 import { usePageState, useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
-import { Avatar, FileViewer } from "../files";
+import { Avatar, FilePicker, FileViewer } from "../files";
 import { Glyph } from "../glyphs";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 import { withReauth } from "../reauth";
 import { SignInShare } from "../sign-in-share";
 import { type Saved, Select, SheetForm, activeOpts, useAction } from "../forms";
 import { EmployeeMonth } from "./employee-month";
+import { BankFields, BankSheet, EMPTY_BANK, PhotoSheet, bankPayload, saveAvatar } from "./hr-edit";
 import { MonthPay } from "./month-pay";
 import { type DocItem, DocumentList, RemoveSheet, RenameSheet, SalaryCard, UploadDocumentSheet } from "./payroll";
 
@@ -221,6 +228,14 @@ interface ProvisionResult {
 
 /* ───────────────────────── New employee ───────────────────────── */
 
+const SECTION = "panel flex flex-col gap-3 p-4 sm:p-card";
+const EMPTY_PRIVATE = Object.fromEntries(PRIVATE_FIELDS.map((f) => [f.key, ""])) as Record<PrivateKey, string>;
+
+/**
+ * One form for a new person: work, salary, bank, personal details, photo and
+ * offer letter. The account is made first; everything else is then saved
+ * together, and can be sent again if that second step fails.
+ */
 export function EmployeeNew({ now = new Date() }: { now?: Date }) {
   const { context } = useSession();
   const c = caps(context);
@@ -228,12 +243,19 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
   const structure = useRpc<OrgStructure>("list_org_structure", {});
   const [roleForPreview, setRoleForPreview] = useState("member");
   const preview = useRpc<{ employee_code: string }>("preview_employee_code", { p_role: roleForPreview === "hr" || roleForPreview === "admin" ? roleForPreview : null });
-  const [f, setF] = useState<NewEmployeeForm>({ employee_code: "", full_name: "", join_date: today, team_id: "", office_id: "", shift_id: "", department_id: "", role: "member", designation: "", business_email: "", business_phone: "", device_pin: "" });
-  const [errors, setErrors] = useState<Partial<Record<keyof NewEmployeeForm, string>>>({});
+  const [f, setF] = useState<NewEmployeeForm>({ ...NEW_EMPLOYEE, join_date: today });
+  const [priv, setPriv] = useState(EMPTY_PRIVATE);
+  const [bank, setBank] = useState<BankForm>(EMPTY_BANK);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [letter, setLetter] = useState<File | null>(null);
+  const [fileErrors, setFileErrors] = useState<{ photo?: string | null; letter?: string | null }>({});
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [error, setError] = useState<string | null>(null);
   const [warn, setWarn] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ id: string; code: string; password: string | null } | null>(null);
+  /** The account exists; the rest may still have to be saved. */
+  const [made, setMade] = useState<{ id: string; code: string; password: string | null } | null>(null);
+  const [done, setDone] = useState(false);
   const op = useRef<string | null>(null);
   const s = structure.data;
   // One choice → pick it (as the import does).
@@ -246,33 +268,51 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
     if (k === "role") setRoleForPreview(v);
     setF({ ...form, [k]: v });
   };
+  const hasBank = (["bank_name", "account_holder", "account_number", "ifsc"] as const).some((k) => bank[k].trim());
+
+  const saveRest = async (id: string) => {
+    const details: Record<string, unknown> = {};
+    const { after } = provisionPayload(form);
+    if (Object.keys(after).length) details.work = after;
+    const personal = privatePatch(null, priv);
+    if (Object.keys(personal).length) details.private = personal;
+    if (c.canManagePayroll && form.monthly_salary.trim()) details.monthly_salary = String(parseAmount(form.monthly_salary));
+    if (c.canManagePayroll && hasBank) details.bank = bankPayload(bank);
+    if (Object.keys(details).length) await rpc("save_onboarding", { p_employee_id: id, p_details: details });
+    // Files last: a failed one is told, and can be added on the person's page.
+    const missed: string[] = [];
+    if (photo) await saveAvatar(id, photo).catch((x) => missed.push(`photo (${msg(x, "not saved")})`));
+    if (letter)
+      await uploadFile(letter, { cls: "employee_document", ownerEmployeeId: id, title: "Offer letter", documentDate: today })
+        .then((v) => rpc("publish_document", { p_file_version_id: v }))
+        .catch((x) => missed.push(`offer letter (${msg(x, "not saved")})`));
+    if (missed.length) setWarn(`Not saved: ${missed.join(", ")}. Add it on the person's page.`);
+  };
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const errs = newEmployeeErrors(form, c.isAdmin);
+    const errs = { ...newEmployeeErrors(form, c.isAdmin), ...privateErrors(priv, today), ...(hasBank ? bankErrors(bank, false) : {}) } as Record<string, string | undefined>;
     setErrors(errs);
     setError(null);
-    if (Object.keys(errs).length) return;
-    const { fields, after, device_pin } = provisionPayload(form);
+    if (Object.keys(errs).length || fileErrors.photo || fileErrors.letter) return setError("Please check the fields marked in red.");
     setBusy(true);
-    op.current ??= newOperationId();
+    let account = made;
     try {
-      const res = await post<ProvisionResult>("/admin/users", { operation_id: op.current, fields, device_pin, device_serial: null });
-      op.current = null;
-      const id = res.data.employee_id;
-      if (Object.keys(after).length) {
-        try {
-          const emp = await rpc<{ version: number }>("get_employee", { p_employee_id: id });
-          await rpc("update_employee", { p_employee_id: id, p_patch: after, p_expected_version: emp.version });
-        } catch (x) {
-          setWarn(`The account was created, but the work details were not saved: ${msg(x, "try again on the employee page")}.`);
-        }
+      if (!account) {
+        const { fields, device_pin } = provisionPayload(form);
+        op.current ??= newOperationId();
+        const res = await post<ProvisionResult>("/admin/users", { operation_id: op.current, fields, device_pin, device_serial: null });
+        op.current = null;
+        account = { id: res.data.employee_id, code: res.data.employee_code ?? fields.employee_code ?? "", password: res.data.temporary_password };
+        setMade(account);
+        void preview.mutate();
       }
-      setDone({ id, code: res.data.employee_code ?? fields.employee_code ?? "", password: res.data.temporary_password });
-      void preview.mutate();
+      await saveRest(account.id);
+      setDone(true);
     } catch (x) {
       if (!(x instanceof ApiError && x.isNetwork)) op.current = null;
-      if (x instanceof ApiError) setErrors(x.fieldErrors as Partial<Record<keyof NewEmployeeForm, string>>);
-      setError(msg(x, "Could not create the employee."));
+      if (x instanceof ApiError) setErrors(x.fieldErrors);
+      setError(account ? `The account ${account.code} was made, but the other details were not saved: ${msg(x, "please try again")}` : msg(x, "Could not create the employee."));
     } finally {
       setBusy(false);
     }
@@ -280,15 +320,16 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
   if (!c.canProvision && context) return <><PageTitle title="Add employee" back="/employees" /><ErrorState message="Only HR and Admin can add employees." /></>;
   if (structure.error) return <><PageTitle title="Add employee" back="/employees" /><ErrorState message={msg(structure.error, "Could not load teams and offices.")} onRetry={() => structure.mutate()} /></>;
   if (!s) return <><PageTitle title="Add employee" back="/employees" /><LoadingState /></>;
-  if (done)
+  const share = made && (made.password ? <TempPassword code={made.code} name={f.full_name.trim()} password={made.password} /> : <Banner tone="info">This account already existed. Reset the password from the employee page if needed.</Banner>);
+  if (made && done)
     return (
       <>
         <PageTitle title="Employee added" back="/employees" />
         <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
-          <Banner tone="success">{done.code} can now sign in.</Banner>
+          <Banner tone="success">{made.code} can now sign in.</Banner>
           {warn && <Banner tone="warning">{warn}</Banner>}
-          {done.password ? <TempPassword code={done.code} name={f.full_name.trim()} password={done.password} /> : <Banner tone="info">This account already existed. Reset the password from the employee page if needed.</Banner>}
-          <Link href={`/employees/${done.id}`} className="inline-flex min-h-12 items-center justify-center rounded-button bg-primary font-semibold text-white">
+          {share}
+          <Link href={`/employees/${made.id}`} className="inline-flex min-h-12 items-center justify-center rounded-button bg-primary font-semibold text-white">
             Open employee
           </Link>
         </div>
@@ -304,29 +345,79 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
         ]
       : []),
   ];
+  const pair = "grid gap-3 sm:grid-cols-2";
   return (
     <>
       <PageTitle title="Add employee" back="/employees" />
-      <form noValidate onSubmit={submit} className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-3 p-page">
-        {error && <Banner>{error}</Banner>}
-        <p className="rounded-row bg-background px-4 py-3 text-body-md" aria-live="polite">
-          Employee ID: <span className="font-semibold">{preview.data?.employee_code ?? "…"}</span>
-          <span className="block text-body-sm text-text-secondary">Given automatically when you save.</span>
-        </p>
+      <form noValidate onSubmit={submit} className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
+        {made && share}
+        {!made && (
+          <p className="rounded-row bg-background px-4 py-3 text-body-md" aria-live="polite">
+            Employee ID: <span className="font-semibold">{preview.data?.employee_code ?? "…"}</span>
+            <span className="block text-body-sm text-text-secondary">Given automatically when you save.</span>
+          </p>
+        )}
         {errors.employee_code && <Banner>{errors.employee_code}</Banner>}
-        <TextField label="Full name" value={form.full_name} onChange={(e) => set("full_name")(e.target.value)} error={errors.full_name} autoComplete="off" />
-        <TextField label="Join date" type="date" value={form.join_date} onChange={(e) => set("join_date")(e.target.value)} error={errors.join_date} />
-        <Select label="Role" value={form.role} onChange={set("role")} options={roles} error={errors.role} />
-        <Select label="Team" value={form.team_id} onChange={set("team_id")} options={activeOpts(s.teams)} placeholder="Choose a team" error={errors.team_id} />
-        <Select label="Office" value={form.office_id} onChange={set("office_id")} options={activeOpts(s.offices)} placeholder="Choose an office" error={errors.office_id} />
-        <Select label="Shift" value={form.shift_id} onChange={set("shift_id")} options={activeOpts(s.shifts)} placeholder="Choose a shift" error={errors.shift_id} />
-        <Select label="Department (optional)" value={form.department_id} onChange={set("department_id")} options={activeOpts(s.departments)} placeholder="None" />
-        <TextField label="Designation (optional)" value={form.designation} onChange={(e) => set("designation")(e.target.value)} />
-        <TextField label="Work email (optional)" type="email" value={form.business_email} onChange={(e) => set("business_email")(e.target.value)} error={errors.business_email} />
-        <TextField label="Work phone (optional)" type="tel" value={form.business_phone} onChange={(e) => set("business_phone")(e.target.value)} error={errors.business_phone} />
-        <TextField label="Machine PIN (optional)" inputMode="numeric" value={form.device_pin} onChange={(e) => set("device_pin")(e.target.value)} error={errors.device_pin} hint="Leave empty and a new PIN is given and sent to the machines automatically. Fill it only if the person is already on a machine." />
+
+        <section aria-label="Work" className={SECTION}>
+          <h2 className="text-title-sm font-semibold">Work</h2>
+          {!made && (
+            <>
+              <TextField label="Full name" value={form.full_name} onChange={(e) => set("full_name")(e.target.value)} error={errors.full_name} autoComplete="off" />
+              <div className={pair}>
+                <TextField label="Join date" type="date" value={form.join_date} onChange={(e) => set("join_date")(e.target.value)} error={errors.join_date} />
+                <Select label="Role" value={form.role} onChange={set("role")} options={roles} error={errors.role} />
+                <Select label="Team" value={form.team_id} onChange={set("team_id")} options={activeOpts(s.teams)} placeholder="Choose a team" error={errors.team_id} />
+                <Select label="Office" value={form.office_id} onChange={set("office_id")} options={activeOpts(s.offices)} placeholder="Choose an office" error={errors.office_id} />
+                <Select label="Shift" value={form.shift_id} onChange={set("shift_id")} options={activeOpts(s.shifts)} placeholder="Choose a shift" error={errors.shift_id} />
+                <Select label="Department (optional)" value={form.department_id} onChange={set("department_id")} options={activeOpts(s.departments)} placeholder="None" />
+              </div>
+            </>
+          )}
+          <div className={pair}>
+            <TextField label="Designation (optional)" value={form.designation} onChange={(e) => set("designation")(e.target.value)} />
+            <Select label="Works as" value={form.employment_type} onChange={set("employment_type")} options={Object.entries(EMPLOYMENT).map(([value, label]) => ({ value, label }))} />
+            {form.employment_type === "intern" && (
+              <>
+                <TextField label="University (optional)" value={form.university} onChange={(e) => set("university")(e.target.value)} error={errors.university} />
+                <TextField label="Student number (optional)" value={form.student_no} onChange={(e) => set("student_no")(e.target.value)} error={errors.student_no} />
+              </>
+            )}
+            {form.employment_type !== "employee" && <TextField label="Last day (optional)" type="date" value={form.end_date} min={form.join_date} onChange={(e) => set("end_date")(e.target.value)} error={errors.end_date} />}
+            <TextField label="Work email (optional)" type="email" value={form.business_email} onChange={(e) => set("business_email")(e.target.value)} error={errors.business_email} />
+            <TextField label="Work phone (optional)" type="tel" value={form.business_phone} onChange={(e) => set("business_phone")(e.target.value)} error={errors.business_phone} />
+          </div>
+          {!made && <TextField label="Machine PIN (optional)" inputMode="numeric" value={form.device_pin} onChange={(e) => set("device_pin")(e.target.value)} error={errors.device_pin} hint="Leave empty for a new PIN. Fill it only if the person is already on a machine." />}
+        </section>
+
+        {c.canManagePayroll && (
+          <section aria-label="Salary and bank" className={SECTION}>
+            <h2 className="text-title-sm font-semibold">Salary and bank</h2>
+            <TextField label="Monthly salary (₹)" inputMode="decimal" value={form.monthly_salary} onChange={(e) => set("monthly_salary")(e.target.value)} error={errors.monthly_salary} hint="Pay is worked out from this and the days worked." />
+            <div className={pair}>
+              <BankFields f={bank} set={setBank} errors={errors} />
+            </div>
+          </section>
+        )}
+
+        <section aria-label="Personal" className={SECTION}>
+          <h2 className="text-title-sm font-semibold">Personal</h2>
+          <div className={pair}>
+            {PRIVATE_FIELDS.map((x) => (
+              <TextField key={x.key} label={x.label} type={x.type} value={priv[x.key]} max={x.key === "date_of_birth" ? today : undefined} onChange={(e) => setPriv({ ...priv, [x.key]: e.target.value })} error={errors[x.key]} autoComplete="off" />
+            ))}
+          </div>
+        </section>
+
+        <section aria-label="Photo and offer letter" className={SECTION}>
+          <h2 className="text-title-sm font-semibold">Photo and offer letter</h2>
+          <FilePicker label="Photo (optional)" cls="avatar" file={photo} error={fileErrors.photo} onChange={(x, p) => (setPhoto(x), setFileErrors({ ...fileErrors, photo: p }))} />
+          <FilePicker label="Offer letter (optional)" cls="employee_document" file={letter} error={fileErrors.letter} hint="PDF or photo." onChange={(x, p) => (setLetter(x), setFileErrors({ ...fileErrors, letter: p }))} />
+        </section>
+
+        {error && <Banner>{error}</Banner>}
         <Button type="submit" busy={busy}>
-          Create account
+          {made ? "Save the other details" : "Add employee"}
         </Button>
       </form>
     </>
@@ -349,7 +440,7 @@ interface Device {
   revoked_at: string | null;
   revoke_reason: string | null;
 }
-export interface EmployeeDetailData {
+export interface EmployeeDetailData extends WorkFacts {
   id: string;
   code: string;
   name: string;
@@ -388,7 +479,7 @@ interface EmployeeFiles {
 }
 
 type Tab = "details" | "attendance" | "pay" | "files" | "more";
-type SheetKind = "work" | "private" | "status" | "access" | "reset" | "setup" | "team" | "office" | "shift" | "salary" | "leave" | "exception" | "doc" | null;
+type SheetKind = "work" | "private" | "status" | "access" | "reset" | "setup" | "team" | "office" | "shift" | "salary" | "bank" | "photo" | "leave" | "exception" | "doc" | null;
 
 const current = <T extends History>(rows: T[]) => rows.find((r) => r.to == null) ?? rows[0];
 
@@ -459,12 +550,17 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
                 {e.must_change_password && <StatusChip label="Must change password" tone="warning" />}
                 {e.credential_hold && <StatusChip label="Sign-in on hold" tone="error" />}
               </div>
+              {e.can_edit && (
+                <button type="button" onClick={() => setSheet("photo")} className="mt-1 inline-flex min-h-10 items-center text-[15px] font-semibold text-primary">
+                  {e.avatar_file_version_id ? "Change photo" : "Add photo"}
+                </button>
+              )}
             </div>
           </div>
         </SectionCard>
         <PillTabs label="Sections" tabs={tabs} value={tab} onChange={setTab} />
 
-        {tab === "attendance" && <EmployeeMonth employeeId={e.id} today={today} canSeePay={e.can_manage_payroll} own={self} />}
+        {tab === "attendance" && <EmployeeMonth employeeId={e.id} today={today} canSeePay={e.can_manage_payroll} own={self} canEdit={c.isHrOrAdmin && (!self || c.isAdmin)} />}
 
         {tab === "details" && (
           <>
@@ -477,7 +573,11 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
               <KeyValue k="Work email" v={e.business_email ?? "—"} />
               <KeyValue k="Work phone" v={e.business_phone ?? "—"} />
               <KeyValue k="Joined" v={e.join_date ? dayLabel(e.join_date) : "—"} />
-              {e.end_date && <KeyValue k="Left" v={dayLabel(e.end_date)} />}
+              {e.end_date && <KeyValue k={e.status === "inactive" ? "Left" : "Last day"} v={dayLabel(e.end_date)} />}
+              {e.employment_type && <KeyValue k="Works as" v={EMPLOYMENT[e.employment_type] ?? e.employment_type} />}
+              {e.university && <KeyValue k="University" v={e.university} />}
+              {e.student_no && <KeyValue k="Student number" v={e.student_no} />}
+              {e.review_date && e.status === "active" && <KeyValue k="Salary review" v={`${dayLabel(e.review_date)}${e.review_date <= today ? " · due" : ""}`} />}
             </SectionCard>
             <SectionCard>
               <h2 className="mb-2 text-title-sm font-semibold">Assignment</h2>
@@ -552,9 +652,9 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
             ) : !salary.data ? (
               <LoadingState />
             ) : (
-              <SalaryCard s={salary.data} editable={salary.data.can_edit !== false && (!self || c.isAdmin)} onEdit={() => setSheet("salary")} />
+              <SalaryCard s={salary.data} editable={salary.data.can_edit !== false && (!self || c.isAdmin)} onEdit={() => setSheet("salary")} onEditBank={() => setSheet("bank")} />
             )}
-            <MonthPay key={salary.data?.profile?.updated_at ?? ""} employeeId={id} now={now} />
+            <MonthPay key={salary.data?.profile?.updated_at ?? ""} employeeId={id} now={now} canEdit={!self || c.isAdmin} />
             <SectionCard>
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="text-title-sm font-semibold">Payslips</h2>
@@ -611,7 +711,7 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
 
         {tab === "more" && (
           <>
-            {e.can_edit && (
+            {e.can_edit && (!self || c.isAdmin) && (
               <SectionCard>
                 <h2 className="mb-2 text-title-sm font-semibold">Leave and schedule</h2>
                 <div className="flex flex-col gap-2">
@@ -670,6 +770,8 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
       )}
       {(sheet === "team" || sheet === "office" || sheet === "shift") && <AssignSheet kind={sheet} e={e} today={today} onClose={() => setSheet(null)} onSaved={done("Change saved.")} />}
       {sheet === "salary" && salary.data && <SalarySheet employeeId={e.id} s={salary.data} today={today} onClose={() => setSheet(null)} onSaved={done("Salary saved.")} />}
+      {sheet === "bank" && salary.data && <BankSheet employeeId={e.id} s={salary.data} onClose={() => setSheet(null)} onSaved={done("Bank account saved.")} />}
+      {sheet === "photo" && <PhotoSheet employeeId={e.id} onClose={() => setSheet(null)} onSaved={done("Photo saved.")} />}
       {sheet === "leave" && <LeaveAdjustSheet employeeId={e.id} year={Number(today.slice(0, 4))} onClose={() => setSheet(null)} onSaved={done("Leave balance adjusted.")} />}
       {sheet === "exception" && <ExceptionSheet employeeId={e.id} today={today} onClose={() => setSheet(null)} onSaved={done("Schedule change saved.")} />}
       {sheet === "doc" && files.data && <UploadDocumentSheet cls="employee_document" ownerEmployeeId={e.id} askDate titleMax={files.data.title_max} today={today} onClose={() => setSheet(null)} onSaved={done("Document uploaded.")} />}
@@ -686,16 +788,17 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
 function WorkSheet({ e, onClose, onSaved }: { e: EmployeeDetailData } & Saved) {
   const structure = useRpc<OrgStructure>("list_org_structure", {});
   const a = useAction();
-  const [v, setV] = useState({ full_name: e.name, designation: e.designation ?? "", department_id: e.department?.id ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "" });
+  const [v, setV] = useState({ full_name: e.name, designation: e.designation ?? "", department_id: e.department?.id ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "", end_date: e.end_date ?? "", employment_type: e.employment_type ?? "employee", university: e.university ?? "", student_no: e.student_no ?? "" });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const save = () => {
     const x: Record<string, string> = {};
     if (v.full_name.trim().length < 2) x.full_name = "Enter the full name.";
     if (v.business_email.trim() && !EMAIL.test(v.business_email.trim())) x.business_email = "Enter a valid email.";
     if (!v.join_date) x.join_date = "Choose the join date.";
+    if (v.end_date && v.end_date < v.join_date) x.end_date = "The last day is before the join date.";
     setErrs(x);
     if (Object.keys(x).length) return;
-    const before: Record<string, string> = { full_name: e.name, designation: e.designation ?? "", department_id: e.department?.id ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "" };
+    const before: Record<string, string> = { full_name: e.name, designation: e.designation ?? "", department_id: e.department?.id ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "", end_date: e.end_date ?? "", employment_type: e.employment_type ?? "employee", university: e.university ?? "", student_no: e.student_no ?? "" };
     const patch: Record<string, string> = {};
     for (const [k, val] of Object.entries(v)) if (val.trim() !== before[k]) patch[k] = val.trim();
     if (!Object.keys(patch).length) return a.setError("Nothing changed.");
@@ -713,6 +816,14 @@ function WorkSheet({ e, onClose, onSaved }: { e: EmployeeDetailData } & Saved) {
       <TextField label="Work email" type="email" value={v.business_email} onChange={(x) => setV({ ...v, business_email: x.target.value })} error={err("business_email")} />
       <TextField label="Work phone" type="tel" value={v.business_phone} onChange={(x) => setV({ ...v, business_phone: x.target.value })} />
       <TextField label="Join date" type="date" value={v.join_date} onChange={(x) => setV({ ...v, join_date: x.target.value })} error={err("join_date")} />
+      <Select label="Works as" value={v.employment_type} onChange={(x) => setV({ ...v, employment_type: x })} options={Object.entries(EMPLOYMENT).map(([value, label]) => ({ value, label }))} />
+      {v.employment_type === "intern" && (
+        <>
+          <TextField label="University" value={v.university} onChange={(x) => setV({ ...v, university: x.target.value })} error={err("university")} />
+          <TextField label="Student number" value={v.student_no} onChange={(x) => setV({ ...v, student_no: x.target.value })} error={err("student_no")} />
+        </>
+      )}
+      {e.status !== "inactive" && <TextField label="Last day (optional)" type="date" value={v.end_date} min={v.join_date} onChange={(x) => setV({ ...v, end_date: x.target.value })} error={err("end_date")} hint="For a fixed time, like an internship. Pay stops after it." />}
     </SheetForm>
   );
 }

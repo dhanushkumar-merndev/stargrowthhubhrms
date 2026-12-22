@@ -2,6 +2,8 @@
 -- [web-hrms]   unchanged
 
 -- BANK-ROLE-001..007: bank changes route by initiator role and Admin applies directly.
+-- [web-hrms] Employees no longer send these themselves (20261222160000): HR and
+-- Admin change them. The request flow stays for HR, reviewed by an Admin.
 begin;
 select test.standard_org();
 
@@ -44,7 +46,7 @@ insert into bank_role_test (name, proof) values
   ('hr', pg_temp.bank_proof('HR01')),
   ('admin', pg_temp.bank_proof('ADMIN01')),
   ('manager', pg_temp.bank_proof('MGR01')),
-  ('stale', pg_temp.bank_proof('EMP02'));
+  ('stale', pg_temp.bank_proof('HR02'));
 grant select, insert, update on bank_role_test to authenticated, service_role;
 
 -- HR's own bank request is Admin-only.
@@ -91,24 +93,15 @@ select test.eq((select count(*)::integer from hrms.audit_logs
                   and target_employee_id = test.emp('ADMIN01')), 1,
   'BANK-ROLE-003 Admin direct apply is attributed in audit history');
 
--- A Manager uses employee routing and prefers HR.
+-- Managers are employees here: HR or Admin changes their account.
 select test.login('MGR01');
-with submitted as (
-  select public.save_bank_details_request(
-    null, 'Manager QA Bank', 'Manager M1', '55556666', 'SBIN0001234', null,
-    (select proof from bank_role_test where name = 'manager'), null,
-    gen_random_uuid()) as result
-)
-update bank_role_test set
-  request_id = (select (result -> 'data' ->> 'id')::uuid from submitted)
-where name = 'manager';
-select test.as_admin_db();
-select test.eq((select assigned_reviewer_id from hrms.requests
-                where id = (select request_id from bank_role_test where name = 'manager')),
-  test.emp('HR01'), 'BANK-ROLE-004 Manager bank request follows employee routing');
+select test.throws(format($q$select public.save_bank_details_request(
+  null, 'Manager QA Bank', 'Manager M1', '55556666', 'SBIN0001234', null, %L, null, %L)$q$,
+  (select proof from bank_role_test where name = 'manager'), gen_random_uuid()),
+  'ACCESS_DENIED', 'BANK-ROLE-004 a Manager cannot send bank details');
 
 -- Current-proof and target-version checks run again inside approval.
-select test.login('EMP02');
+select test.login('HR02');
 with submitted as (
   select public.save_bank_details_request(
     null, 'Stale QA Bank', 'Employee E2', '11112222', 'YESB0001234', null,
@@ -121,7 +114,7 @@ where name = 'stale';
 select test.as_admin_db();
 update hrms.file_records set current_version_id = null
 where current_version_id = (select proof from bank_role_test where name = 'stale');
-select test.login('HR01');
+select test.login('ADMIN01');
 update bank_role_test set request_version =
   (public.open_request_for_review(
     (select request_id from bank_role_test where name = 'stale'), null) ->> 'version')::integer

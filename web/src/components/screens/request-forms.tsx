@@ -358,7 +358,7 @@ function Permission({ initialDate, now = new Date(), embedded = false, edit }: {
         ) : (
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             {error && <Banner>{error}</Banner>}
-            <p className="text-body-md text-text-secondary">Come late, go early or step out. Up to 4 hours in a day.</p>
+            <p className="text-body-md text-text-secondary">Come late, go early or step out, up to 4 hours in a day. Salary is cut for these hours.</p>
             <TextField label="Date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} error={errors.date} />
             <div className="grid grid-cols-2 gap-3">
               <TextField label="From" type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} error={errors.from_time} />

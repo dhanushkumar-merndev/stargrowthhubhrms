@@ -4,7 +4,7 @@ import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmployeeDetail, EmployeeImport, EmployeeNew, EmployeesList, applyRow } from "@/components/screens/employees";
 import { attachmentClass } from "@/components/screens/leave";
-import { daysToUnits, newEmployeeErrors, parseAmount, provisionPayload, type ImportRow, type NewEmployeeForm } from "@/lib/people";
+import { NEW_EMPLOYEE, daysToUnits, newEmployeeErrors, parseAmount, provisionPayload, type ImportRow, type NewEmployeeForm } from "@/lib/people";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
 
@@ -31,7 +31,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 const form = (over: Partial<NewEmployeeForm> = {}): NewEmployeeForm => ({
-  employee_code: "emp 010", full_name: "Meena S", join_date: "2026-11-14", team_id: "t1", office_id: "o1", shift_id: "s1", department_id: "",
+  ...NEW_EMPLOYEE, employee_code: "emp 010", full_name: "Meena S", join_date: "2026-11-14", team_id: "t1", office_id: "o1", shift_id: "s1", department_id: "",
   role: "member", designation: "", business_email: "", business_phone: "", device_pin: "", ...over,
 });
 
@@ -117,6 +117,12 @@ describe("Employees list", () => {
   });
 });
 
+/** Pastes instead of typing: the form is long. */
+async function fill(user: ReturnType<typeof userEvent.setup>, field: HTMLElement, text: string) {
+  await user.click(field);
+  await user.paste(text);
+}
+
 describe("Add employee", () => {
   it("HR cannot pick HR/Admin; a single team is chosen; the ID is automatic; the temporary password is shown once", async () => {
     const user = userEvent.setup();
@@ -126,8 +132,7 @@ describe("Add employee", () => {
       "/rpc/list_org_structure": () => ok(structure),
       "/rpc/preview_employee_code": () => ok({ employee_code: "EMP0010" }),
       "/admin/users": () => ok({ employee_id: "n1", employee_code: "EMP0010", temporary_password: "Tmp-9x!k" }),
-      "/rpc/get_employee": () => ok({ version: 1 }),
-      "/rpc/update_employee": () => ok({}),
+      "/rpc/save_onboarding": () => ok({}),
     });
     wrap(<EmployeeNew now={NOW} />);
     const role = await screen.findByLabelText("Role");
@@ -137,21 +142,41 @@ describe("Add employee", () => {
     expect(within(screen.getByLabelText("Shift")).queryByRole("option", { name: "Retired" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Employee ID")).not.toBeInTheDocument();
     expect(await screen.findByText("EMP0010")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await user.click(screen.getByRole("button", { name: "Add employee" }));
     expect(screen.queryByText(/Use 3–32 letters/)).not.toBeInTheDocument();
     expect(screen.getByText("Choose an office.")).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/admin/users")).toBe(false);
-    await user.type(screen.getByLabelText("Full name"), "Meena S");
+    await fill(user, screen.getByLabelText("Full name"), "Meena S");
     await user.selectOptions(screen.getByLabelText("Office"), "o2");
-    await user.type(screen.getByLabelText("Designation (optional)"), "Clerk");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await fill(user, screen.getByLabelText("Designation (optional)"), "Clerk");
+    await user.selectOptions(screen.getByLabelText("Works as"), "intern");
+    await fill(user, screen.getByLabelText("University (optional)"), "Test University");
+    await fill(user, screen.getByLabelText("Monthly salary (₹)"), "21,000");
+    await fill(user, screen.getByLabelText("Bank name"), "HDFC Bank");
+    await user.click(screen.getByRole("button", { name: "Add employee" }));
+    expect(screen.getByText("Please check the fields marked in red.")).toBeInTheDocument(); // half a bank account
+    expect(calls.some((c) => c.path === "/admin/users")).toBe(false);
+    await fill(user, screen.getByLabelText("Name on the account"), "Meena S");
+    await fill(user, screen.getByLabelText("Account number"), "123456789012");
+    await fill(user, screen.getByLabelText("Account number again"), "123456789012");
+    await fill(user, screen.getByLabelText("IFSC"), "hdfc0001234");
+    await fill(user, screen.getByLabelText("Emergency contact name"), "Ravi S");
+    await user.click(screen.getByRole("button", { name: "Add employee" }));
     expect(await screen.findByLabelText("Temporary password")).toHaveTextContent("Tmp-9x!k");
     const sent = calls.find((c) => c.path === "/admin/users")!.body as { operation_id: string; fields: Record<string, string> };
     expect(sent.fields.employee_code).toBeUndefined();
     expect(screen.getByText("EMP0010 can now sign in.")).toBeInTheDocument();
     expect(sent.fields).toMatchObject({ team_id: "t1", office_id: "o2", shift_id: "s1", role: "member", join_date: "2026-11-14" });
     expect(sent.operation_id).toMatch(/^[0-9a-f-]{36}$/);
-    expect(calls.find((c) => c.path === "/rpc/update_employee")!.body).toEqual({ p_employee_id: "n1", p_patch: { designation: "Clerk" }, p_expected_version: 1 });
+    expect(calls.find((c) => c.path === "/rpc/save_onboarding")!.body).toEqual({
+      p_employee_id: "n1",
+      p_details: {
+        work: { designation: "Clerk", employment_type: "intern", university: "Test University" },
+        private: { emergency_contact_name: "Ravi S" },
+        monthly_salary: "21000",
+        bank: { bank_name: "HDFC Bank", account_holder: "Meena S", account_number: "123456789012", ifsc: "HDFC0001234" },
+      },
+    });
     expect(screen.getByRole("link", { name: "Open employee" })).toHaveAttribute("href", "/employees/n1");
     await user.click(screen.getByRole("button", { name: "Copy sign-in details" }));
     expect(copy).toHaveBeenCalledWith(expect.stringContaining(`Sign-in link: ${window.location.origin}/login?employee_id=EMP0010\nUsername (Employee ID): EMP0010\nTemporary password: Tmp-9x!k`));
@@ -160,21 +185,25 @@ describe("Add employee", () => {
   it("a server error is shown; the account is not half-made on a details failure", async () => {
     const user = userEvent.setup();
     let n = 0;
+    let saves = 0;
     mockFetch({
       ...session("admin"),
       "/rpc/list_org_structure": () => ok({ ...structure, offices: [structure.offices[0]] }),
       "/admin/users": () => (++n === 1 ? fail(409, "CONFLICT", "That employee ID is taken.", { employee_code: "Already used" }) : ok({ employee_id: "n2", temporary_password: "Pw-1" })),
-      "/rpc/get_employee": () => ok({ version: 1 }),
-      "/rpc/update_employee": () => fail(422, "VALIDATION_FAILED", "Bad email"),
+      "/rpc/save_onboarding": () => (++saves === 1 ? fail(422, "VALIDATION_FAILED", "Bad email") : ok({})),
     });
     wrap(<EmployeeNew now={NOW} />);
-    await user.type(await screen.findByLabelText("Full name"), "Dup Person");
-    await user.type(screen.getByLabelText("Work email (optional)"), "dup@acme.test");
-    await user.click(screen.getByRole("button", { name: "Create account" }));
+    await fill(user, await screen.findByLabelText("Full name"), "Dup Person");
+    await fill(user, screen.getByLabelText("Work email (optional)"), "dup@acme.test");
+    await user.click(screen.getByRole("button", { name: "Add employee" }));
     expect(await screen.findByText("Already used")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Create account" }));
-    expect(await screen.findByText(/account was created, but the work details were not saved/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add employee" }));
+    expect(await screen.findByText(/was made, but the other details were not saved/)).toBeInTheDocument();
     expect(screen.getByLabelText("Temporary password")).toHaveTextContent("Pw-1");
+    // Trying again saves the details only; no second account.
+    await user.click(screen.getByRole("button", { name: "Save the other details" }));
+    expect(await screen.findByRole("link", { name: "Open employee" })).toHaveAttribute("href", "/employees/n2");
+    expect(n).toBe(2);
   });
 });
 

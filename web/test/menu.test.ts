@@ -30,12 +30,11 @@ describe("three-role RBAC in the menus", () => {
   });
   it("HR gets approvals, people, payroll and machines, but not Admin-only setup", () => {
     expect(side("hr").map((l) => l.label)).toEqual(expect.arrayContaining(["Approvals", "People", "Payroll", "Machines", "More tools"]));
-    for (const x of ["Import from Excel", "Teams", "Shifts", "Roles", "Holidays", "Who's in", "Work reports", "Give a task"]) expect(labels("hr")).toContain(x);
-    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Leave types", "Activity log"]) expect(labels("hr")).not.toContain(x);
+    for (const x of ["Teams", "Shifts", "Roles", "Leave & holidays", "Who's in", "Work reports"]) expect(labels("hr")).toContain(x);
+    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Activity log"]) expect(labels("hr")).not.toContain(x);
   });
   it("Admin sees everything", () => {
-    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Activity log", "Roles", "Leave types"]) expect(labels("admin")).toContain(x);
-    expect(tools("admin").find((t) => t.label === "Leave types")?.href).toBe("/admin/leave-policies?tab=types");
+    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Activity log", "Roles", "Leave & holidays"]) expect(labels("admin")).toContain(x);
   });
   it("HR with the scoped audit permission sees the activity log", () => {
     const c = caps(ctx("hr", { permissions: ["audit.scoped"] }));

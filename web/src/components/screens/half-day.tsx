@@ -36,21 +36,21 @@ export function HalfDayNotice({ date }: { date: string }) {
   const q = useRpc<MyHalfDay | null>("get_my_half_day", { p_date: date });
   const h = q.data;
   if (!h) return null;
-  const works = h.half === "first" ? "second" : "first";
+  const works = h.half === "first" ? "afternoon" : "morning";
   return (
     <Banner tone="info">
-      <strong>Half day: {halfLabel(h.half).toLowerCase()} is excused.</strong> You are expected for the {works} half only.
+      <strong>Half day: {halfLabel(h.half).toLowerCase()} is off.</strong> You are expected in the {works} only.
       {h.marked_by ? ` Marked by ${h.marked_by}.` : ""} {h.reason}
     </Banner>
   );
 }
 
 export const HALF_OPTIONS = [
-  { id: "first", label: "First half", hint: "Excused in the morning; works the second half" },
-  { id: "second", label: "Second half", hint: "Excused in the afternoon; works the first half" },
+  { id: "first", label: "Morning shift", hint: "Off in the morning; works in the afternoon" },
+  { id: "second", label: "Afternoon shift", hint: "Off in the afternoon; works in the morning" },
 ] as const;
 
-const halfLabel = (h: string) => (h === "first" ? "First half" : "Second half");
+const halfLabel = (h: string) => (h === "first" ? "Morning shift" : "Afternoon shift");
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
 export function HalfDays({ now = new Date() }: { now?: Date }) {
@@ -71,7 +71,7 @@ export function HalfDays({ now = new Date() }: { now?: Date }) {
     const v: Record<string, string> = {};
     if (!person) v.person = "Choose the employee.";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) v.date = "Choose the day.";
-    if (!half) v.half = "Choose the first half or the second half.";
+    if (!half) v.half = "Choose the morning or the afternoon shift.";
     if (reason.trim().length < 5) v.reason = "Give a reason (at least 5 characters).";
     setErrors(v);
     setError(null);
@@ -120,7 +120,7 @@ export function HalfDays({ now = new Date() }: { now?: Date }) {
           </div>
           <TextField label="Day" type="date" value={date} onChange={(e) => setDate(e.target.value)} error={errors.date} />
           <fieldset>
-            <legend className="mb-1.5 text-body-md font-medium text-text-secondary">Which half</legend>
+            <legend className="mb-1.5 text-body-md font-medium text-text-secondary">Which half is off</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {HALF_OPTIONS.map((o) => (
                 <label key={o.id} className={cx("flex min-h-14 cursor-pointer items-start gap-3 rounded-card border p-3", half === o.id ? "border-primary bg-primary/5" : "border-border bg-surface")}>

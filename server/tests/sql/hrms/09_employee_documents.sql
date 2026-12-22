@@ -38,17 +38,20 @@ create or replace function pg_temp.queued(p_rec uuid) returns integer language s
   select count(*)::integer from hrms.file_purge_queue q join hrms.file_versions v on v.id = q.file_version_id
   where v.file_record_id = p_rec $$;
 
--- DOC-001 employees upload their own named PDFs; nothing else.
+-- DOC-001 HR and Admin add named PDFs for people; employees only read theirs
+-- (20261222160000).
 select test.as_service();
-select test.ok((pg_temp.begin('EMP01', null, 'Aadhaar card') ->> 'file_version_id') is not null,
-  'DOC-001 employee starts an upload of their own document');
-select test.throws($q$select pg_temp.begin('EMP01', null, 'Photo', 'image/jpeg')$q$, 'INVALID_FILE_TYPE',
+select test.throws($q$select pg_temp.begin('EMP01', null, 'Aadhaar card')$q$, 'ACCESS_DENIED',
+  'DOC-001 an employee cannot upload, not even their own document');
+select test.ok((pg_temp.begin('HR01', 'EMP01', 'Aadhaar card') ->> 'file_version_id') is not null,
+  'DOC-001 HR starts an upload for an employee');
+select test.throws($q$select pg_temp.begin('HR01', 'EMP01', 'Photo', 'image/jpeg')$q$, 'INVALID_FILE_TYPE',
   'DOC-001 images are no longer accepted, PDF only');
 select test.throws($q$select pg_temp.begin('EMP01', 'EMP02', 'Not mine')$q$, 'ACCESS_DENIED',
   'DOC-001 employee cannot upload for a colleague');
-select test.throws(format('select pg_temp.begin(%L, null, %L)', 'EMP01', repeat('x', 51)), 'VALIDATION_FAILED',
+select test.throws(format('select pg_temp.begin(%L, %L, %L)', 'HR01', 'EMP01', repeat('x', 51)), 'VALIDATION_FAILED',
   'DOC-001 names longer than 50 characters rejected');
-select test.throws($q$select pg_temp.begin('EMP01', null, '   ')$q$, 'VALIDATION_FAILED', 'DOC-001 a name is required');
+select test.throws($q$select pg_temp.begin('HR01', 'EMP01', '   ')$q$, 'VALIDATION_FAILED', 'DOC-001 a name is required');
 select test.ok((pg_temp.begin('HR01', 'EMP02', 'Offer letter') ->> 'file_version_id') is not null,
   'DOC-001 HR uploads for any employee');
 
@@ -59,30 +62,29 @@ create temporary table hr_doc as select pg_temp.doc('EMP01', 'HR01', 'Appointmen
 grant select on hr_doc to authenticated, service_role;
 select test.eq(hrms.live_document_count(test.emp('EMP01')), 10, 'DOC-002 1 uploading + 9 published = 10');
 select test.as_service();
-select test.throws($q$select pg_temp.begin('EMP01', null, 'Eleventh')$q$, 'VALIDATION_FAILED',
-  'DOC-002 the 11th document is refused');
 select test.throws($q$select pg_temp.begin('HR01', 'EMP01', 'Eleventh')$q$, 'VALIDATION_FAILED',
-  'DOC-002 the cap applies to HR too');
-select test.ok((pg_temp.begin('EMP02', null, 'Own doc') ->> 'file_version_id') is not null,
+  'DOC-002 the 11th document is refused');
+select test.ok((pg_temp.begin('HR01', 'EMP02', 'Own doc') ->> 'file_version_id') is not null,
   'DOC-002 the cap is per employee');
 select test.login('EMP01');
 select test.eq((public.list_my_documents() -> 'data' ->> 'count')::integer, 10, 'DOC-002 my list reports the count');
 select test.eq((public.list_my_documents() -> 'data' ->> 'limit')::integer, 10, 'DOC-002 my list reports the limit');
 
--- DOC-003 rename: own uploads by the employee, everything by HR.
+-- DOC-003 rename: by HR or Admin only.
 create temporary table own_doc as
   select (d ->> 'record_id')::uuid as id from jsonb_array_elements(public.list_my_documents() -> 'data' -> 'mine') d
   where d ->> 'title' = 'Doc 1';
 grant select on own_doc to authenticated, service_role;
+select test.throws(format('select public.rename_employee_document(%L, %L)', (select id from own_doc), 'Mine'),
+  'ACCESS_DENIED', 'DOC-003 an employee cannot rename their own document');
+select test.eq((select bool_or((d ->> 'can_edit')::boolean)
+                from jsonb_array_elements(public.list_my_documents() -> 'data' -> 'mine') d), false,
+  'DOC-003 nothing can be edited by the employee');
+select test.login('HR01');
 select test.eq((public.rename_employee_document((select id from own_doc), '  PAN card ') -> 'data' ->> 'title'),
-  'PAN card', 'DOC-003 employee renames their own upload (trimmed)');
+  'PAN card', 'DOC-003 HR renames it (trimmed)');
 select test.throws(format('select public.rename_employee_document(%L, %L)', (select id from own_doc), repeat('y', 51)),
   'VALIDATION_FAILED', 'DOC-003 rename respects the 50 character limit');
-select test.throws(format('select public.rename_employee_document(%L, %L)', (select id from hr_doc), 'Mine now'),
-  'ACCESS_DENIED', 'DOC-003 employee cannot rename a document HR added');
-select test.eq((select bool_and(d ->> 'can_edit' = (d ->> 'added_by_me'))
-                from jsonb_array_elements(public.list_my_documents() -> 'data' -> 'mine') d), true,
-  'DOC-003 can_edit only on own uploads');
 select test.login('EMP02');
 select test.throws(format('select public.rename_employee_document(%L, %L)', (select id from own_doc), 'x'),
   'ACCESS_DENIED', 'DOC-003 colleague cannot rename');
@@ -94,6 +96,9 @@ select test.eq((public.rename_employee_document((select id from hr_doc), 'Appoin
 select test.login('EMP01');
 select test.throws(format('select public.remove_employee_document(%L)', (select id from hr_doc)), 'ACCESS_DENIED',
   'DOC-004 employee cannot remove a document HR added');
+select test.throws(format('select public.remove_employee_document(%L)', (select id from own_doc)), 'ACCESS_DENIED',
+  'DOC-004 employee cannot remove their own document');
+select test.login('HR01');
 create temporary table before as select pg_temp.used() as b;
 grant select on before to authenticated, service_role;
 select test.eq((public.remove_employee_document((select id from own_doc)) -> 'data' ->> 'count')::integer, 9,
@@ -101,10 +106,11 @@ select test.eq((public.remove_employee_document((select id from own_doc)) -> 'da
 select test.eq(pg_temp.vstate((select id from own_doc)), 'deleted', 'DOC-004 versions are deleted');
 select test.eq(pg_temp.queued((select id from own_doc)), 1, 'DOC-004 stored bytes queued for deletion');
 select test.eq(pg_temp.used(), (select b from before) - 1000, 'DOC-004 storage usage released');
-select test.ok(not exists (select 1 from jsonb_array_elements(public.list_my_documents() -> 'data' -> 'mine') d
-                           where d ->> 'record_id' = (select id from own_doc)::text), 'DOC-004 hidden from my list');
 select test.throws(format('select public.remove_employee_document(%L)', (select id from own_doc)), 'ACCESS_DENIED',
   'DOC-004 removing twice is refused');
+select test.login('EMP01');
+select test.ok(not exists (select 1 from jsonb_array_elements(public.list_my_documents() -> 'data' -> 'mine') d
+                           where d ->> 'record_id' = (select id from own_doc)::text), 'DOC-004 hidden from my list');
 select test.login('HR01');
 select test.ok(not exists (select 1 from jsonb_array_elements(public.list_employee_files(test.emp('EMP01')) -> 'data' -> 'documents') d
                            where d ->> 'record_id' = (select id from own_doc)::text), 'DOC-004 hidden from HR too');
@@ -113,7 +119,7 @@ select test.eq((public.list_employee_files(test.emp('EMP01')) -> 'data' ->> 'doc
 select test.eq((public.remove_employee_document((select id from hr_doc)) -> 'data' ->> 'count')::integer, 8,
   'DOC-004 HR removes any document');
 select test.as_service();
-select test.ok((pg_temp.begin('EMP01', null, 'Degree certificate') ->> 'file_version_id') is not null,
+select test.ok((pg_temp.begin('HR01', 'EMP01', 'Degree certificate') ->> 'file_version_id') is not null,
   'DOC-004 a freed slot can be used again');
 select test.login('EMP09');
 select test.throws(format('select public.remove_employee_document(%L)', (select id from own_doc)), 'ACCESS_DENIED',

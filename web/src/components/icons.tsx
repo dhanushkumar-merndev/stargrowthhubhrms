@@ -3,7 +3,7 @@
 // One line-icon set for the whole app. Screens keep using the short names they
 // always had ("beach", "tile_apply_leave"…); this maps each to its icon.
 
-import { Download, Stethoscope,
+import { Contrast, Download, Stethoscope,
   Archive, ArchiveRestore, BadgeCheck, BedDouble, Bell, Building2, Calendar, CalendarCheck, CalendarCheck2, CalendarClock, CalendarCog, CalendarDays, CalendarRange, CalendarSync, CalendarX2, Camera, ChartNoAxesColumn, CircleAlert,
   CircleCheck, CircleHelp, CirclePause, CircleX, Clock, ClipboardCheck, ClipboardList, CloudCheck, CloudOff, CloudUpload, Coins, Construction, CreditCard, Diff, DoorOpen, FileImage, FileText, FileUp, Fingerprint, Folder, FolderArchive,
   FolderOpen, Hourglass, House, IdCard, Inbox, Info, KeyRound, Landmark, Layers, LayoutGrid, List, ListPlus, ListTodo, Lock, LockKeyhole, LockKeyholeOpen, LogIn, LogOut, MapPin, MapPinHouse, MapPinOff, MapPinPlus, LocateFixed, Locate, Megaphone, NotebookPen,
@@ -12,7 +12,7 @@ import { Download, Stethoscope,
 } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
-  medical: Stethoscope, camera: Camera,
+  medical: Stethoscope, camera: Camera, contrast: Contrast,
   payslip: Receipt, documents: FileText, leave: Palmtree, office: Building2, shift: Clock, holiday: PartyPopper, outside: Route, audit: History,
   admin_panel_settings: ShieldUser, alt_route: Route, archive: Archive, assignment: ClipboardList, attach_file: Paperclip, badge: IdCard, bank: Landmark, beach: Palmtree, bolt: Zap, build_circle: ServerCog,
   calendar: Calendar, campaign: Megaphone, cancel: CircleX, celebration: PartyPopper, check_circle: CircleCheck, cloud_done: CloudCheck, cloud_off: CloudOff, cloud_upload: CloudUpload, construction: Construction, download: Download, credit_card: CreditCard,

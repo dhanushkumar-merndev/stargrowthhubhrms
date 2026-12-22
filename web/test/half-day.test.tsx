@@ -26,13 +26,13 @@ const base = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("Half days", () => {
-  it("offers exactly two options, first half and second half", async () => {
+  it("offers exactly two options, morning shift and afternoon shift", async () => {
     mockFetch(base());
     wrap(<HalfDays now={NOW} />);
     const form = await screen.findByRole("form", { name: "Mark a half day" });
     expect(within(form).getAllByRole("radio").map((r) => (r as HTMLInputElement).value)).toEqual(["first", "second"]);
-    expect(within(form).getByLabelText(/First half/)).toBeInTheDocument();
-    expect(within(form).getByLabelText(/Second half/)).toBeInTheDocument();
+    expect(within(form).getByLabelText(/Morning shift/)).toBeInTheDocument();
+    expect(within(form).getByLabelText(/Afternoon shift/)).toBeInTheDocument();
     expect(await screen.findByText("No half days marked")).toBeInTheDocument();
   });
 
@@ -42,7 +42,7 @@ describe("Half days", () => {
     wrap(<HalfDays now={NOW} />);
     await user.click(await screen.findByRole("button", { name: "Mark half day" }));
     expect(screen.getByText("Choose the employee.")).toBeInTheDocument();
-    expect(screen.getByText("Choose the first half or the second half.")).toBeInTheDocument();
+    expect(screen.getByText("Choose the morning or the afternoon shift.")).toBeInTheDocument();
     expect(screen.getByText("Give a reason (at least 5 characters).")).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/rpc/mark_half_day")).toBe(false);
   });
@@ -56,7 +56,7 @@ describe("Half days", () => {
     expect(screen.queryByPlaceholderText(/Search name or ID/)).not.toBeInTheDocument();
     expect(await screen.findByRole("option", { name: "Ravi Kumar · EMP002" })).toBeInTheDocument();
     await user.selectOptions(pick, "e2");
-    await user.click(screen.getByLabelText(/Second half/));
+    await user.click(screen.getByLabelText(/Afternoon shift/));
     await user.type(screen.getByLabelText("Reason"), "Doctor visit");
     await user.click(screen.getByRole("button", { name: "Mark half day" }));
     await waitFor(() => expect(calls.find((c) => c.path === "/rpc/mark_half_day")!.body).toMatchObject({ p_employee_id: "e2", p_date: "2026-12-19", p_half: "second", p_reason: "Doctor visit" }));
@@ -82,7 +82,7 @@ describe("Half days", () => {
       },
     }));
     wrap(<HalfDays now={NOW} />);
-    expect(await screen.findByText(/Second half · by Hema/)).toBeInTheDocument();
+    expect(await screen.findByText(/Afternoon shift · by Hema/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Remove half day for Ravi Kumar/ }));
     await waitFor(() => expect(calls.find((c) => c.path === "/rpc/remove_half_day")!.body).toMatchObject({ p_id: "h1" }));
     expect(await screen.findByText("No half days marked")).toBeInTheDocument();
@@ -90,12 +90,12 @@ describe("Half days", () => {
 });
 
 describe("Half day notice on my own day", () => {
-  it("says which half is excused and which half I work", async () => {
+  it("says which shift is off and which one I work", async () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_my_half_day": () => ok({ id: "h1", date: "2026-12-18", half: "first", reason: "Doctor visit", marked_by: "Hema" }) });
     const { HalfDayNotice } = await import("@/components/screens/half-day");
     wrap(<HalfDayNotice date="2026-12-18" />);
-    expect(await screen.findByText(/Half day: first half is excused/)).toBeInTheDocument();
-    expect(screen.getByText(/second half only/)).toBeInTheDocument();
+    expect(await screen.findByText(/Half day: morning shift is off/)).toBeInTheDocument();
+    expect(screen.getByText(/in the afternoon only/)).toBeInTheDocument();
     expect(screen.getByText(/Marked by Hema/)).toBeInTheDocument();
   });
 

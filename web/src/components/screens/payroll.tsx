@@ -4,19 +4,17 @@
 // payroll_uploads_screen.dart and documents_screen.dart.
 
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import useSWR from "swr";
-import { ApiError, newOperationId, rpc } from "@/lib/api";
+import { ApiError, rpc } from "@/lib/api";
 import { dayLabel, todayIn } from "@/lib/attendance";
 import { type FileClass, sizeLabel, uploadFile } from "@/lib/files";
 import {
-  type BankForm,
   type DocumentRow,
   type EmployeeRow,
   type Paged,
   type PayslipSlot,
   type Salary,
-  bankErrors,
   bankStatus,
   documentTitleError,
   maskAccount,
@@ -38,7 +36,7 @@ const PENDING = ["draft", "submitted", "under_review", "returned"];
 
 /* ───────────────────────── Salary ───────────────────────── */
 
-export function SalaryCard({ s, editable, onEdit }: { s: Salary; editable?: boolean; onEdit?: () => void }) {
+export function SalaryCard({ s, editable, onEdit, onEditBank }: { s: Salary; editable?: boolean; onEdit?: () => void; onEditBank?: () => void }) {
   const p = s.profile;
   const bs = bankStatus(p?.bank_status);
   return (
@@ -70,7 +68,13 @@ export function SalaryCard({ s, editable, onEdit }: { s: Salary; editable?: bool
       <SectionCard>
         <div className="mb-2 flex items-center justify-between">
           <h2 className="text-title-sm font-semibold">Bank account</h2>
-          <StatusChip label={bs.label} tone={bs.tone} />
+          {editable && onEditBank ? (
+            <Button variant="text" onClick={onEditBank}>
+              {p?.account_last4 ? "Change" : "Add bank account"}
+            </Button>
+          ) : (
+            <StatusChip label={bs.label} tone={bs.tone} />
+          )}
         </div>
         <KeyValue k="Bank" v={p?.bank_name ?? "—"} />
         <KeyValue k="Account holder" v={p?.account_holder ?? "—"} />
@@ -111,111 +115,13 @@ export function MySalary() {
         <div className="flex flex-col gap-4 lg:order-2">
           <MonthPay />
           <SalaryCard s={q.data} />
-          <Link href="/salary/bank-details" className="inline-flex min-h-12 items-center justify-center rounded-button border border-border font-semibold text-primary">
-            {req ? "Edit bank change request" : q.data.profile?.account_last4 ? "Change bank account" : "Add bank account"}
-          </Link>
+          <p className="text-body-sm text-text-secondary">Something wrong here? Tell HR; they change salary and bank details.</p>
         </div>
         <section aria-label="Payslips" className="flex flex-col gap-2">
           <h2 className="text-title-md font-semibold">Monthly payslips</h2>
           <PayslipHistory />
         </section>
       </div>
-    </>
-  );
-}
-
-const EMPTY_BANK: BankForm = { bank_name: "", account_holder: "", account_number: "", confirm_number: "", ifsc: "", reason: "" };
-
-export function BankDetails({ onDone }: { onDone?: () => void }) {
-  const q = useRpc<Salary>("get_my_salary", {});
-  const [f, setF] = useState<BankForm>(EMPTY_BANK);
-  const [file, setFile] = useState<File | null>(null);
-  const [fileProblem, setFileProblem] = useState<string | null>(null);
-  const [errors, setErrors] = useState<Partial<Record<keyof BankForm, string>>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
-  const op = useRef<string | null>(null);
-  if (q.error) return <><PageTitle title="Bank account" back="/salary" /><ErrorState message={msg(q.error, "Could not load your bank details.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="Bank account" back="/salary" /><LoadingState /></>;
-  const change = !!q.data.profile?.account_last4;
-  const req = q.data.bank_request && PENDING.includes(q.data.bank_request.state) ? q.data.bank_request : null;
-  const set = (k: keyof BankForm) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const errs = bankErrors(f, change);
-    setErrors(errs);
-    setError(null);
-    if (Object.keys(errs).length || fileProblem) return;
-    if (!file) return setFileProblem("Attach a cancelled cheque or the bank passbook page.");
-    setBusy(true);
-    op.current ??= newOperationId();
-    try {
-      const proof = await uploadFile(file, { cls: "correction_attachment" });
-      await rpc("save_bank_details_request", {
-        p_request_id: req?.id ?? null,
-        p_bank_name: f.bank_name.trim(),
-        p_account_holder: f.account_holder.trim(),
-        p_account_number: f.account_number.replace(/\s/g, ""),
-        p_ifsc: f.ifsc.replace(/\s/g, "").toUpperCase(),
-        p_reason: f.reason.trim() || null,
-        p_attachment_file_version_id: proof,
-        p_expected_version: req?.version ?? null,
-        p_operation_key: op.current,
-      });
-      op.current = null;
-      setDone("Sent to HR. Your salary keeps going to the current account until HR approves the change.");
-      onDone?.();
-      void q.mutate();
-    } catch (x) {
-      if (!(x instanceof ApiError && x.isNetwork)) op.current = null;
-      if (x instanceof ApiError) {
-        setErrors(x.fieldErrors as Partial<Record<keyof BankForm, string>>);
-        if (x.fieldErrors.attachment) setFileProblem(x.fieldErrors.attachment);
-      }
-      setError(msg(x, "Could not send the request."));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <PageTitle title="Bank account" back="/salary" />
-      <form noValidate onSubmit={save} className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
-        {done ? (
-          <>
-            <Banner tone="success">{done}</Banner>
-            <Link href="/salary" className="text-center font-semibold text-primary">
-              Back to salary
-            </Link>
-          </>
-        ) : (
-          <>
-            {error && <Banner>{error}</Banner>}
-            {change && <Banner tone="info">Current account {maskAccount(q.data.profile?.account_last4)}. HR checks the proof before switching.</Banner>}
-            <TextField label="Bank name" value={f.bank_name} onChange={set("bank_name")} error={errors.bank_name} autoComplete="off" />
-            <TextField label="Account holder name" value={f.account_holder} onChange={set("account_holder")} error={errors.account_holder} autoComplete="off" />
-            <TextField label="Account number" inputMode="numeric" value={f.account_number} onChange={set("account_number")} error={errors.account_number} autoComplete="off" />
-            <TextField label="Confirm account number" inputMode="numeric" value={f.confirm_number} onChange={set("confirm_number")} error={errors.confirm_number} autoComplete="off" onPaste={(e) => e.preventDefault()} />
-            <TextField label="IFSC" value={f.ifsc} onChange={(e) => setF({ ...f, ifsc: e.target.value.toUpperCase() })} error={errors.ifsc} autoComplete="off" maxLength={11} />
-            {change && <TextArea label="Why is it changing?" value={f.reason} onChange={(v) => setF({ ...f, reason: v })} error={errors.reason} maxLength={500} />}
-            <FilePicker
-              label="Proof (cancelled cheque or passbook)"
-              cls="correction_attachment"
-              file={file}
-              error={fileProblem}
-              hint="PDF, JPG or PNG up to 5 MB."
-              onChange={(x, p) => {
-                setFile(x);
-                setFileProblem(p);
-              }}
-            />
-            <Button type="submit" busy={busy}>
-              Send to HR
-            </Button>
-          </>
-        )}
-      </form>
     </>
   );
 }
@@ -857,10 +763,12 @@ export function Documents({ now = new Date(), policiesOnly = false }: { now?: Da
                 </Button>
               )}
             </div>
-            <p className="text-body-sm text-text-secondary">
-              {d.count} of {d.limit} used{full ? " — remove one to add another" : ""}.
-            </p>
-            <DocumentList items={d.mine} emptyTitle="You have not added any documents" onOpen={setOpen} onRename={setRenaming} onRemove={setRemoving} />
+            {d.can_upload && (
+              <p className="text-body-sm text-text-secondary">
+                {d.count} of {d.limit} used{full ? " — remove one to add another" : ""}.
+              </p>
+            )}
+            <DocumentList items={d.mine} emptyTitle="HR has not added any documents" onOpen={setOpen} onRename={d.can_upload ? setRenaming : undefined} onRemove={d.can_upload ? setRemoving : undefined} />
           </section>
         )}
       </div>

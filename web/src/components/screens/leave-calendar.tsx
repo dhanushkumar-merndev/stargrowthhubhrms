@@ -20,7 +20,7 @@ const OFF: DayKind[] = ["holiday", "paid", "unpaid", "medical", "half", "permiss
 
 export interface Mark {
   kind: DayKind;
-  /** What the list says: "Diwali", "Second half", "10:00 AM – 12:00 PM". */
+  /** What the list says: "Diwali", "Afternoon shift", "10:00 AM – 12:00 PM". */
   detail: string;
 }
 

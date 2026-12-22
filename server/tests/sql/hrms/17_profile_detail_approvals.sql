@@ -2,6 +2,8 @@
 -- [web-hrms]   unchanged
 
 -- PROFILE-001..010: own private details follow initiator-based maker-checker.
+-- [web-hrms] Employees no longer send these themselves (20261222160000): HR and
+-- Admin change them. The request flow stays for HR, reviewed by an Admin.
 begin;
 select test.standard_org();
 
@@ -13,8 +15,14 @@ create temporary table profile_test (
 );
 grant select, insert, update on profile_test to authenticated, service_role;
 
--- Member proposal: approved data remains unchanged and the request routes to HR.
+-- Employees do not change their own details.
 select test.login('EMP01');
+select test.throws(format('select public.save_profile_details_request(null, %L::jsonb, 1, null, %L)',
+  '{"personal_phone":"+91 90000 22222"}', gen_random_uuid()), 'ACCESS_DENIED',
+  'PROFILE-000 an employee cannot send profile changes');
+
+-- HR proposal: approved data remains unchanged and the request routes to an Admin.
+select test.login('HR02');
 insert into profile_test (name, private_version)
 select 'member', coalesce((public.get_my_profile() -> 'data' -> 'private' ->> 'version')::integer, 1);
 
@@ -38,12 +46,12 @@ select test.eq(public.get_my_profile() -> 'data' -> 'profile_request' ->> 'state
 select test.as_admin_db();
 select test.eq((select assigned_reviewer_id from hrms.requests
                 where id = (select request_id from profile_test where name = 'member')),
-               test.emp('HR01'),
-  'PROFILE-002 Member profile changes prefer HR review');
+               test.emp('ADMIN01'),
+  'PROFILE-002 HR profile changes go to an Admin');
 select test.eq((select route_snapshot ->> 'initiator_class' from hrms.requests
                 where id = (select request_id from profile_test where name = 'member')),
-               'employee',
-  'PROFILE-002 route records employee initiator class');
+               'hr',
+  'PROFILE-002 route records HR initiator class');
 select test.eq((select count(*)::integer from hrms.audit_logs
                 where changes::text like '%synthetic-profile-secret%'
                    or changes::text like '%90000 12345%'), 0,
@@ -53,8 +61,8 @@ select test.eq((select count(*)::integer from hrms.notifications
                    or concat_ws(' ', title, body, data::text) like '%90000 12345%'), 0,
   'PROFILE-003 notifications do not contain private values');
 
--- The assigned HR locks and approves exactly the reviewed revision.
-select test.login('HR01');
+-- The Admin locks and approves exactly the reviewed revision.
+select test.login('ADMIN01');
 update profile_test set request_version =
   (public.open_request_for_review(
     (select request_id from profile_test where name = 'member'), null) ->> 'version')::integer
@@ -66,10 +74,10 @@ select public.decide_request(
   gen_random_uuid());
 select test.as_admin_db();
 select test.eq((select personal_phone from hrms.employee_private_details
-                where employee_id = test.emp('EMP01')), '+91 90000 12345',
+                where employee_id = test.emp('HR02')), '+91 90000 12345',
   'PROFILE-004 approval transactionally applies the locked profile revision');
 select test.eq((select address from hrms.employee_private_details
-                where employee_id = test.emp('EMP01')), 'synthetic-profile-secret',
+                where employee_id = test.emp('HR02')), 'synthetic-profile-secret',
   'PROFILE-004 all validated fields in the approved patch are applied');
 
 -- HR's own proposal is Admin-only.
@@ -119,7 +127,7 @@ select test.eq((select count(*)::integer from hrms.requests
   'PROFILE-006 Admin direct apply does not create a fake self-approval request');
 
 -- A target version change after submission makes approval fail stale.
-select test.login('EMP02');
+select test.login('HR02');
 insert into profile_test (name, private_version)
 select 'stale', (public.get_my_profile() -> 'data' -> 'private' ->> 'version')::integer;
 with submitted as (
@@ -134,9 +142,9 @@ update profile_test set
 where name = 'stale';
 select test.as_admin_db();
 insert into hrms.employee_private_details (employee_id, org_id, address, version)
-values (test.emp('EMP02'), test.org('TEST_ORG'), 'newer approved data', 2)
-on conflict (employee_id) do update set address = excluded.address, version = 2;
-select test.login('HR01');
+values (test.emp('HR02'), test.org('TEST_ORG'), 'newer approved data', 9)
+on conflict (employee_id) do update set address = excluded.address, version = 9;
+select test.login('ADMIN01');
 update profile_test set request_version =
   (public.open_request_for_review(
     (select request_id from profile_test where name = 'stale'), null) ->> 'version')::integer
@@ -148,13 +156,13 @@ select test.throws(format(
   'STALE_VERSION', 'PROFILE-007 approval cannot overwrite newer approved profile data');
 
 -- Duplicate active requests and unapproved fields are rejected.
-select test.login('EMP02');
+select test.login('HR02');
 select test.throws(format(
-  'select public.save_profile_details_request(null, %L::jsonb, 2, null, %L)',
+  'select public.save_profile_details_request(null, %L::jsonb, 9, null, %L)',
   '{"personal_phone":"+91 90000 22222"}', gen_random_uuid()),
   'REQUEST_LOCKED', 'PROFILE-008 only one active profile request is allowed');
 select test.throws(format(
-  'select public.save_profile_details_request(null, %L::jsonb, 2, null, %L)',
+  'select public.save_profile_details_request(null, %L::jsonb, 9, null, %L)',
   '{"business_phone":"private bypass"}', gen_random_uuid()),
   'ACCESS_DENIED', 'PROFILE-009 own profile cannot propose HR-managed fields');
 

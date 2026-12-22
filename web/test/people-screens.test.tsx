@@ -2,8 +2,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Directory, ProfileScreen } from "@/components/screens/people";
-import { BankDetails, Documents, MySalary, PayslipHistory, PayrollUploads, newestFirst } from "@/components/screens/payroll";
+import { BankSheet, PhotoSheet } from "@/components/screens/hr-edit";
+import { ProfileScreen } from "@/components/screens/people";
+import { Documents, MySalary, PayslipHistory, PayrollUploads, newestFirst } from "@/components/screens/payroll";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
 
@@ -34,144 +35,16 @@ const profile = (over: Record<string, unknown> = {}) => ({
 describe("My profile", () => {
   it("shows work details with the shift days", async () => {
     mockFetch({ ...session(), "/rpc/get_my_profile": () => ok(profile()) });
-    wrap(<ProfileScreen now={NOW} />);
+    wrap(<ProfileScreen />);
     expect(await screen.findByText("Bengaluru HQ")).toBeInTheDocument();
     expect(screen.getByText("Mon–Fri · Sat follows company policy")).toBeInTheDocument();
     expect(screen.getByText("General · 10:00–19:00")).toBeInTheDocument();
     expect(screen.getByText("Visible only to you, HR and Admin.")).toBeInTheDocument();
-    expect(screen.getByText("Ask HR or Admin to change your work details.")).toBeInTheDocument();
+    expect(screen.getByText("Something wrong? Tell HR or Admin; they change these details.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Back"]); // nothing to edit, not even the photo
+    expect(screen.queryByRole("link", { name: /Edit/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
     expect(screen.getByText("98765 43210")).toBeInTheDocument();
-  });
-
-  it("an open change request is linked and edited in place", async () => {
-    mockFetch({ ...session(), "/rpc/get_my_profile": () => ok(profile({ profile_request: { id: "r9", state: "submitted", version: 2 } })) });
-    wrap(<ProfileScreen now={NOW} />);
-    expect(await screen.findByRole("link", { name: "View request" })).toHaveAttribute("href", "/requests/r9");
-    expect(screen.getByText(/The approved details below stay active until approval/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit request" })).toBeInTheDocument();
-  });
-
-  it("sends only the changed fields once, and checks them first", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch({ ...session(), "/rpc/get_my_profile": () => ok(profile()), "/rpc/save_profile_details_request": () => ok({ id: "r1" }) });
-    wrap(<ProfileScreen now={NOW} />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
-    const email = screen.getByLabelText("Personal email");
-    await user.type(email, "not-an-email");
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(calls.some((c) => c.path === "/rpc/save_profile_details_request")).toBe(false);
-    await user.clear(email);
-    await user.type(email, "asha@home.test");
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(await screen.findByText("Change request sent to HR.")).toBeInTheDocument();
-    const sent = calls.filter((c) => c.path === "/rpc/save_profile_details_request");
-    expect(sent).toHaveLength(1);
-    expect(sent[0].body).toMatchObject({ p_request_id: null, p_patch: { personal_email: "asha@home.test" }, p_expected_private_version: 4 });
-    expect(Object.keys((sent[0].body as { p_patch: object }).p_patch)).toEqual(["personal_email"]);
-  });
-
-  it("a stale version asks to reload", async () => {
-    const user = userEvent.setup();
-    mockFetch({ ...session(), "/rpc/get_my_profile": () => ok(profile()), "/rpc/save_profile_details_request": () => fail(409, "STALE_VERSION") });
-    wrap(<ProfileScreen now={NOW} />);
-    await user.click(await screen.findByRole("button", { name: "Edit" }));
-    await user.type(screen.getByLabelText("Address"), "12 MG Road");
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(await screen.findByText(/changed since you opened this/)).toBeInTheDocument();
-  });
-
-  it("photo: rejects a PDF, uploads an image as an avatar and publishes it", async () => {
-    const user = userEvent.setup({ applyAccept: false });
-    const calls = mockFetch({ ...session(), "/rpc/get_my_profile": () => ok(profile()), "/files": () => ok({ file_version_id: "av1" }), "/rpc/publish_document": () => ok({}) });
-    wrap(<ProfileScreen now={NOW} />);
-    await user.click(await screen.findByRole("button", { name: "Add photo" }));
-    const dialog = screen.getByRole("dialog", { name: "Profile photo" });
-    const input = within(dialog).getByLabelText("Photo");
-    await user.upload(input, pdf());
-    expect(within(dialog).getByText("Use a JPG, PNG or WebP image.")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Save photo" })).toBeDisabled();
-    await user.upload(input, new File(["png"], "me.png", { type: "image/png" }));
-    expect(within(dialog).getByAltText("New photo preview")).toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "Save photo" }));
-    expect(await screen.findByText("Photo updated.")).toBeInTheDocument();
-    const up = calls.find((c) => c.path === "/files")!;
-    expect(up.query.get("class")).toBe("avatar");
-    expect(up.query.get("owner_employee_id")).toBe("e1");
-    expect(calls.find((c) => c.path === "/rpc/publish_document")!.body).toEqual({ p_file_version_id: "av1" });
-  });
-
-  it("photo: previews front-camera captures and saves the retake only after confirmation", async () => {
-    const user = userEvent.setup();
-    let avatarId: string | null = null;
-    const calls = mockFetch({
-      ...session(),
-      "/rpc/get_my_profile": () => ok(profile({ avatar_file_version_id: avatarId })),
-      "/files": () => ok({ file_version_id: "av1" }),
-      "/rpc/publish_document": () => {
-        avatarId = "av1";
-        return ok({});
-      },
-      "/files/av1": () => [200, "photo"],
-    });
-    wrap(<ProfileScreen now={NOW} />);
-    await user.click(await screen.findByRole("button", { name: "Add photo" }));
-    const dialog = within(screen.getByRole("dialog", { name: "Profile photo" }));
-    const camera = dialog.getByLabelText("Camera photo");
-    expect(camera).toHaveAttribute("capture", "user");
-    const openCamera = vi.spyOn(camera, "click");
-    await user.click(dialog.getByRole("button", { name: "Take photo" }));
-    expect(openCamera).toHaveBeenCalledOnce();
-
-    await user.upload(camera, new File(["first"], "capture.jpg", { type: "image/jpeg" }));
-    const firstPreview = (await dialog.findByAltText("New photo preview")).getAttribute("src");
-    const retake = new File(["retake"], "capture.jpg", { type: "image/jpeg" });
-    await user.upload(camera, retake);
-    await waitFor(() => expect(dialog.getByAltText("New photo preview")).not.toHaveAttribute("src", firstPreview));
-    expect(calls.some((call) => call.path === "/files")).toBe(false);
-
-    await user.click(dialog.getByRole("button", { name: "Save photo" }));
-    await screen.findByRole("button", { name: "Change photo" });
-    expect(calls.filter((call) => call.path === "/files").map((call) => call.body)).toEqual([retake]);
-    expect(calls.find((call) => call.path === "/rpc/publish_document")?.body).toEqual({ p_file_version_id: "av1" });
-    expect(await screen.findByRole("img", { name: "Asha Rao's photo" })).toBeInTheDocument();
-  });
-});
-
-describe("Directory", () => {
-  const row = (i: number) => ({ id: `p${i}`, code: `E${i}`, name: `Person ${i}`, designation: null, position_label: "member", role: i === 1 ? "hr" : "employee", business_email: i === 1 ? "hr@acme.test" : null, business_phone: i === 1 ? "+91 80 1234" : null, avatar_file_version_id: null, department: null, team: { id: "t1", name: "Ops" } });
-  const structure = { departments: [], teams: [{ id: "t1", name: "Ops", active: true }, { id: "t2", name: "Old", active: false }], offices: [], shifts: [] };
-
-  it("lists people with contact links, hides inactive teams and pages", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch({
-      ...session("hr"),
-      "/rpc/list_org_structure": () => ok(structure),
-      "/rpc/list_directory": (b) => ok({ rows: [row(1), row(2)], total: 30, limit: 25, offset: (b as { p_offset: number }).p_offset }),
-    });
-    wrap(<Directory />);
-    expect(await screen.findByText("Person 1")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Email" })).toHaveAttribute("href", "mailto:hr@acme.test");
-    expect(screen.getByRole("link", { name: "Call" })).toHaveAttribute("href", "tel:+91801234");
-    expect(screen.queryByRole("option", { name: "Old" })).not.toBeInTheDocument();
-    expect(screen.getByText("1–25 of 30")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Next" }));
-    await waitFor(() => expect(calls.some((c) => c.path === "/rpc/list_directory" && (c.body as { p_offset: number }).p_offset === 25)).toBe(true));
-  });
-
-  it("debounces the search and shows an empty state", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch({ ...session("hr"), "/rpc/list_org_structure": () => ok(structure), "/rpc/list_directory": (b) => ok({ rows: (b as { p_search: string | null }).p_search ? [] : [row(2)], total: 0, limit: 25, offset: 0 }) });
-    wrap(<Directory />);
-    await screen.findByText("Person 2");
-    await user.type(screen.getByLabelText("Search"), "zed");
-    expect(await screen.findByText("Nobody matches “zed”")).toBeInTheDocument();
-    const searches = calls.filter((c) => c.path === "/rpc/list_directory").map((c) => (c.body as { p_search: string | null }).p_search);
-    expect(searches).not.toContain("z");
-    expect(searches).toContain("zed");
   });
 });
 
@@ -231,47 +104,6 @@ describe("Payslips (inside My salary)", () => {
 const salary = (over: Record<string, unknown> = {}) => ({
   profile: { monthly_salary: 45000, currency: "INR", effective_from: "2026-10-01", bank_name: "HDFC", account_holder: "Asha Rao", account_last4: "1234", ifsc: "HDFC0001234", bank_status: "approved", bank_approved_at: null, updated_at: null, version: 2 },
   bank_request: null, lifetime_paid: 90000, paid_months: 2, recent: [], ...over,
-});
-
-describe("Bank details", () => {
-  it("checks the form, needs proof, then uploads it and sends clean values", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch({ ...session(), "/rpc/get_my_salary": () => ok(salary()), "/files": () => ok({ file_version_id: "pf1" }), "/rpc/save_bank_details_request": () => ok({ id: "r1" }) });
-    wrap(<BankDetails />);
-    await user.type(await screen.findByLabelText("Bank name"), "ICICI");
-    await user.type(screen.getByLabelText("Account holder name"), "Asha Rao");
-    await user.type(screen.getByLabelText("Account number"), "1234 5678 9012");
-    await user.type(screen.getByLabelText("Confirm account number"), "123456789099");
-    await user.type(screen.getByLabelText("IFSC"), "icic0001");
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(screen.getByText("The account numbers do not match.")).toBeInTheDocument();
-    expect(screen.getByText(/IFSC is 11 characters/)).toBeInTheDocument();
-    expect(screen.getByText("Say why the account is changing.")).toBeInTheDocument();
-    const confirm = screen.getByLabelText("Confirm account number");
-    await user.clear(confirm);
-    await user.type(confirm, "123456789012");
-    const ifsc = screen.getByLabelText("IFSC");
-    await user.clear(ifsc);
-    await user.type(ifsc, "icic0001234");
-    expect(ifsc).toHaveValue("ICIC0001234");
-    await user.type(screen.getByLabelText("Why is it changing?"), "New salary account");
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(screen.getByText(/Attach a cancelled cheque/)).toBeInTheDocument();
-    await user.upload(screen.getByLabelText("Proof (cancelled cheque or passbook)"), pdf("cheque.pdf"));
-    await user.click(screen.getByRole("button", { name: "Send to HR" }));
-    expect(await screen.findByText(/Sent to HR/)).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/files")!.query.get("class")).toBe("correction_attachment");
-    expect(calls.find((c) => c.path === "/rpc/save_bank_details_request")!.body).toMatchObject({
-      p_account_number: "123456789012", p_ifsc: "ICIC0001234", p_attachment_file_version_id: "pf1", p_reason: "New salary account", p_request_id: null,
-    });
-  });
-
-  it("a first account does not ask for a reason", async () => {
-    mockFetch({ ...session(), "/rpc/get_my_salary": () => ok(salary({ profile: { ...salary().profile, account_last4: null, bank_status: "not_set" } })) });
-    wrap(<BankDetails />);
-    await screen.findByLabelText("Bank name");
-    expect(screen.queryByLabelText("Why is it changing?")).not.toBeInTheDocument();
-  });
 });
 
 describe("Payroll uploads", () => {
@@ -400,7 +232,60 @@ describe("Payroll uploads", () => {
   });
 });
 
+describe("Changing a photo and a bank account (HR and Admin)", () => {
+  it("photo: refuses a PDF, then uploads the picture for that person", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const saved = vi.fn();
+    const calls = mockFetch({ ...session("hr"), "/files": () => ok({ file_version_id: "av1" }), "/rpc/publish_document": () => ok({}) });
+    wrap(<PhotoSheet employeeId="e1" onClose={() => {}} onSaved={saved} />);
+    const dialog = within(screen.getByRole("dialog", { name: "Profile photo" }));
+    await user.upload(dialog.getByLabelText("Photo"), pdf());
+    expect(dialog.getByText("Use a JPG, PNG or WebP image.")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Save photo" })).toBeDisabled();
+    await user.upload(dialog.getByLabelText("Photo"), new File(["png"], "me.png", { type: "image/png" }));
+    expect(dialog.getByAltText("New photo preview")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Save photo" }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    const up = calls.find((c) => c.path === "/files")!;
+    expect(up.query.get("class")).toBe("avatar");
+    expect(up.query.get("owner_employee_id")).toBe("e1");
+    expect(calls.find((c) => c.path === "/rpc/publish_document")!.body).toEqual({ p_file_version_id: "av1" });
+  });
+
+  it("bank: both numbers must match, then clean values are sent", async () => {
+    const user = userEvent.setup();
+    const saved = vi.fn();
+    const calls = mockFetch({ ...session("hr"), "/rpc/set_employee_bank": () => ok({}) });
+    wrap(<BankSheet employeeId="e1" s={salary() as never} onClose={() => {}} onSaved={saved} />);
+    const bank = screen.getByLabelText("Bank name");
+    await user.clear(bank);
+    await user.type(bank, "ICICI");
+    const holder = screen.getByLabelText("Name on the account");
+    await user.clear(holder);
+    await user.type(holder, "Asha Rao");
+    await user.type(screen.getByLabelText("Account number"), "1234 5678 9012");
+    await user.type(screen.getByLabelText("Account number again"), "123456789099");
+    const ifsc = screen.getByLabelText("IFSC");
+    await user.clear(ifsc);
+    await user.type(ifsc, "icic0001234");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByText("The account numbers do not match.")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Account number again"));
+    await user.type(screen.getByLabelText("Account number again"), "123456789012");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(calls.find((c) => c.path === "/rpc/set_employee_bank")!.body).toEqual({ p_employee_id: "e1", p_bank_name: "ICICI", p_account_holder: "Asha Rao", p_account_number: "123456789012", p_ifsc: "ICIC0001234" });
+  });
+});
+
 describe("Documents", () => {
+  it("an employee can only read theirs", async () => {
+    mockFetch({ ...session(), "/rpc/list_my_documents": () => ok({ ...docs({ can_upload: false }) }) });
+    wrap(<Documents now={NOW} />);
+    expect(await screen.findByText("Aadhaar")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Add|Rename|Remove)$/ })).not.toBeInTheDocument();
+  });
+
   const docs = (over: Record<string, unknown> = {}) => ({
     can_publish_policy: false, can_upload: true, count: 1, limit: 10, title_max: 50,
     company: [{ record_id: "c1", title: "Leave policy", file_version_id: "cv1", document_date: "2026-01-01", size_bytes: 2048 }],

@@ -221,6 +221,10 @@ create or replace function pg_temp.ded(p_code text) returns jsonb language sql s
   select summary from hrms.month_deductions(test.org('TEST_ORG'), array[test.emp(p_code)], pg_temp.m(), now());
 $$;
 
+-- This company chose "4 late days cut 1 day".
+insert into hrms.pay_rules (org_id, from_month, late_rule) values (test.org('TEST_ORG'), date '2000-01-01', 'four_lates')
+on conflict (org_id, from_month) do update set late_rule = excluded.late_rule;
+
 -- Late warnings: the 3rd late of the month warns, the 4th cuts a day.
 select hrms.notify_punch(test.org('TEST_ORG'), test.emp('EMP01'), gen_random_uuid(), 'IN',
   (select start_at + interval '45 minutes' from wd where employee_id = test.emp('EMP01') and n = 3), 'Asia/Kolkata',
