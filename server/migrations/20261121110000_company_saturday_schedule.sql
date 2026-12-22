@@ -179,13 +179,15 @@ $$;
 create function hrms.apply_saturday_schedule(p_org uuid, p_weeks integer, p_actor uuid) returns integer
 language plpgsql
 set search_path = ''
-set hrms.saturday_schedule_update = 'on'
 as $$
 declare
   v_today date := hrms.org_today(p_org);
   v_slot record;
   v_reconciled integer := 0;
 begin
+  -- Opens hrms.wsi_guard for this function only. (Not a SET clause on the
+  -- function: Supabase lets only a superuser attach a custom setting.)
+  perform set_config('hrms.saturday_schedule_update', 'on', true);
   for v_slot in
     with changed as (
       update hrms.work_schedule_instances w
@@ -245,6 +247,7 @@ begin
       null, md5(v_slot.id::text || ':weekly_off')::uuid);
     v_reconciled := v_reconciled + 1;
   end loop;
+  perform set_config('hrms.saturday_schedule_update', 'off', true);
   return v_reconciled;
 end;
 $$;
