@@ -32,7 +32,7 @@ const securityHeaders = [
   {
     key: "Permissions-Policy",
     value:
-      "geolocation=(self), publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(), microphone=()",
+      "geolocation=(self), publickey-credentials-get=(self), publickey-credentials-create=(self), camera=(self), microphone=()",
   },
 ];
 

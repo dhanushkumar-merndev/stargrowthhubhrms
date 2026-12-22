@@ -271,7 +271,7 @@ describe("payloads", () => {
       "Asia/Kolkata",
     );
     expect(rows[0]).toEqual({ k: "Day", v: "Thu, 12 Nov" });
-    expect(rows[1].k).toBe("Checked in at");
+    expect(rows[1].k).toBe("Came in at");
     expect(rows[1].v).toMatch(/9:00\s?AM/i);
     expect(rows.find((r) => r.k === "Overnight")?.v).toBe("Yes");
     expect(rows.find((r) => r.k === "Extra field")?.v).toBe("hi");

@@ -53,8 +53,8 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
                 <StatusChip {...dayStatus(d)} />
               </div>
               <dl className="mt-4 grid grid-cols-2 gap-3 text-body-md">
-                <Item k="Checked in" v={clock(d.effective_in_at, d.timezone)} />
-                <Item k="Checked out" v={clock(d.effective_out_at, d.timezone)} />
+                <Item k="Punched in" v={clock(d.effective_in_at, d.timezone)} />
+                <Item k="Punched out" v={clock(d.effective_out_at, d.timezone)} />
                 <Item k="Worked" v={duration(d.credited_seconds)} />
                 <Item k="Required" v={duration(d.required_seconds)} />
                 {d.is_late && <Item k="Late by" v={`${duration(d.late_seconds)}${d.late_excused ? " (excused)" : ""}`} />}
@@ -77,7 +77,7 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
                     <li key={e.id}>
                       <SectionCard className="flex items-center gap-3">
                         <p className="min-w-0 flex-1 text-body-lg font-medium">
-                          {e.action === "IN" ? "Check-in" : "Check-out"} · {clock(e.at, d.timezone)}
+                          {e.action === "IN" ? "Punch-in" : "Punch-out"} · {clock(e.at, d.timezone)}
                         </p>
                         {e.distance_m != null && <span className="text-body-sm text-text-secondary">{Math.round(e.distance_m)} m away</span>}
                       </SectionCard>

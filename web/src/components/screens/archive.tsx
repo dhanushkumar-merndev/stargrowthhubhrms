@@ -58,7 +58,7 @@ export function ArchiveScreen() {
   const o = q.data;
   return (
     <>
-      <PageTitle title="Annual archive" back="/action?tab=admin" />
+      <PageTitle title="Annual archive" back="/action" />
       <div className="mx-auto flex max-w-2xl flex-col gap-4 p-page">
         <p className="text-body-md text-text-secondary">After a year closes, save a verified ZIP of its records and files. Once saved, the cloud copies can be removed to free storage.</p>
         {a.error && <Banner>{a.error}</Banner>}
@@ -224,7 +224,7 @@ export function ArchiveJob({ id }: { id: string }) {
       <div className="mx-auto flex max-w-2xl flex-col gap-4 p-page">
         {error && <Banner>{error}</Banner>}
         {a.error && <Banner>{a.error}</Banner>}
-        {m.provisional && m.live_until && <Banner tone="warning">Provisional: a shift from this period can still be checked out until {new Date(m.live_until).toLocaleString("en-IN")}.</Banner>}
+        {m.provisional && m.live_until && <Banner tone="warning">Provisional: a shift from this period can still be punched out until {new Date(m.live_until).toLocaleString("en-IN")}.</Banner>}
         {m.stale && <Banner tone="warning">{m.stale_reason ?? "Records changed"}. Create a new export for a complete archive.</Banner>}
         <SectionCard>
           <div className="mb-2 flex items-center justify-between">

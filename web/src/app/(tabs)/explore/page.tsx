@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Explore was merged into Actions; old links and bookmarks land there.
+// Explore was dropped; old links and bookmarks land on Home.
 export default function ExplorePage() {
-  redirect("/action");
+  redirect("/home");
 }

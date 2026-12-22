@@ -5,13 +5,12 @@
 
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { type Dashboard, type DayPeople, hoursLabel, pct, weekday } from "@/lib/dashboard";
+import { type Dashboard, type DayPeople, hoursLabel } from "@/lib/dashboard";
 import { type AttendanceDayBoard, DAY_STATUS, type DayStatus } from "@/lib/devices";
 import type { Balances } from "@/lib/leave";
 import { useLive } from "@/lib/live";
 import { niceTime } from "@/lib/punch-day";
 import { KIND_ART, type RequestRow, requestDates, requestTitle, stateOf } from "@/lib/requests";
-import { minutesLabel } from "@/lib/tasks";
 import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
 import { Art, Avatar, StatusChip, cx } from "../ui";
@@ -97,7 +96,7 @@ export function RequestsCard({ review }: { review: boolean }) {
   const q = useRpc<RequestRow[]>(review ? "list_request_center" : "list_my_requests", { p_kind: null, p_state: null, p_limit: 3 });
   const rows = (q.data ?? []).slice(0, 3);
   return (
-    <Panel title={review ? "Awaiting approval" : "My requests"} art="description" action={<More href={review ? "/approvals" : "/requests"} />}>
+    <Panel title={review ? "Awaiting approval" : "My requests"} art="description" action={<More href={review ? "/approvals" : "/leave?tab=history"} />}>
       {q.error ? (
         <Empty>Could not load requests.</Empty>
       ) : !q.data ? (
@@ -189,89 +188,14 @@ export function MonthCard({ d }: { d?: Dashboard }) {
           <Stat label="Days present" value={m.days + d.me.outdoor_days} sub={d.me.outdoor_days ? `${d.me.outdoor_days} outdoor` : undefined} href="/attendance" />
           <Stat label="Hours worked" value={hoursLabel(m.worked_minutes)} sub={m.days ? `${hoursLabel(Math.round(m.worked_minutes / m.days))} a day` : undefined} />
           <Stat label="Missed punch-outs" value={m.missed_out} warn={m.missed_out > 0} href="/attendance/today" />
-          <Stat label="Open requests" value={d.me.open_requests + d.me.pending_fixes} href="/requests" />
+          <Stat label="Open requests" value={d.me.open_requests + d.me.pending_fixes} href="/leave?tab=history" />
         </div>
       )}
     </Panel>
-  );
-}
-
-function Bars({ items, max, label }: { items: { key: string; label: string; value: number; title: string; muted?: boolean }[]; max: number; label: string }) {
-  return (
-    <figure>
-      <div className="flex h-[122px] items-end gap-2" role="img" aria-label={label}>
-        {items.map((b) => (
-          <div key={b.key} className="flex h-full flex-1 items-end justify-center" title={b.title}>
-            <div className={cx("w-full max-w-8 rounded-t-[7px]", b.muted ? "bg-border" : "bg-primary")} style={{ height: `${max > 0 ? Math.max(b.value > 0 ? 6 : 2, (b.value / max) * 100) : 2}%` }} />
-          </div>
-        ))}
-      </div>
-      <div className="mt-2 flex gap-2" aria-hidden>
-        {items.map((b) => (
-          <span key={b.key} className="flex-1 text-center text-[12px] text-text-secondary">
-            {b.label}
-          </span>
-        ))}
-      </div>
-      <figcaption className="sr-only">
-        <ul>
-          {items.map((b) => (
-            <li key={b.key}>{b.title}</li>
-          ))}
-        </ul>
-      </figcaption>
-    </figure>
   );
 }
 
 const Aside = ({ children }: { children: ReactNode }) => <span className="shrink-0 text-body-md text-text-secondary">{children}</span>;
-
-export function WeekCard({ d }: { d?: Dashboard }) {
-  const week = d?.me.week ?? [];
-  const total = week.reduce((s, w) => s + (w.worked_minutes ?? 0), 0);
-  return (
-    <Panel title="Last 7 days" art="timer" action={d && <Aside>{hoursLabel(total)} worked</Aside>}>
-      {!d ? (
-        <Bone className="h-[148px]" />
-      ) : (
-        <Bars
-          label="Hours worked on each of the last 7 days"
-          max={Math.max(...week.map((w) => w.worked_minutes ?? 0), 480)}
-          items={week.map((w) => ({
-            key: w.date,
-            label: weekday(w.date).slice(0, 3),
-            value: w.worked_minutes ?? (w.in ? 30 : 0),
-            muted: w.worked_minutes == null,
-            title: `${weekday(w.date)}: ${w.worked_minutes != null ? minutesLabel(w.worked_minutes) || "under 1 m" : w.in ? "in, no punch-out" : "no punch"}`,
-          }))}
-        />
-      )}
-    </Panel>
-  );
-}
-
-export function WorkCard({ d }: { d?: Dashboard }) {
-  const t = d?.me.tasks;
-  return (
-    <Panel title="My work" art="task_alt" action={<More href="/tasks">Tasks</More>}>
-      {!d || !t ? (
-        <Bone className="h-[168px]" />
-      ) : (
-        <div className="grid grid-cols-2 gap-2.5">
-          <Stat label="Open tasks" value={t.open} sub={t.due_today ? `${t.due_today} due today` : undefined} href="/tasks" />
-          <Stat label="Overdue" value={t.overdue} warn={t.overdue > 0} href="/tasks" />
-          <Stat
-            label="Today's report"
-            value={d.me.report_entries_today ? `${d.me.report_entries_today} entr${d.me.report_entries_today === 1 ? "y" : "ies"}` : "Not written"}
-            sub={d.me.report_minutes_today ? minutesLabel(d.me.report_minutes_today) : undefined}
-            href="/work"
-          />
-          <Stat label="Fix requests" value={d.me.pending_fixes} sub="waiting for HR" href="/attendance/today" />
-        </div>
-      )}
-    </Panel>
-  );
-}
 
 /* ── Team ───────────────────────────────────────────────────────────────── */
 
@@ -403,51 +327,6 @@ export function PhoneTeamToday({ t }: { t: NonNullable<HomeSummary["team"]> }) {
       <p className="text-body-md text-text-secondary">
         {t.on_time + t.late} of {t.total} teammates have arrived.
       </p>
-    </Panel>
-  );
-}
-
-export function WaitingCard({ o }: { o: NonNullable<Dashboard["org"]> }) {
-  const w = o.waiting;
-  return (
-    <Panel title="Waiting for you" art="inbox" action={<Aside>{pct(o.punched_in + o.outdoor, o.total)}% present</Aside>}>
-      <ul className="divide-y divide-border border-t border-border">
-        <Waiting href="/approvals" label="Requests to review" n={w.requests} />
-        <Waiting href="/attendance/fixes" label="Punch fix requests" n={w.punch_fixes} />
-        <Waiting href="/attendance/outdoor" label="Outdoor punch-ins to approve" n={w.outdoor_today} />
-        <Waiting href="/devices?tab=unmatched" label="Machine people not in the app" n={w.machine_people} />
-        <Waiting href="/work?tab=team" label="Work reports written today" n={o.reports} of={o.total} />
-      </ul>
-    </Panel>
-  );
-}
-
-function Waiting({ href, label, n, of }: { href: string; label: string; n: number; of?: number }) {
-  return (
-    <li>
-      <Link href={href} className="press flex min-h-[46px] items-center justify-between gap-2 text-body-md">
-        <span>{label}</span>
-        <span className={cx("min-w-8 rounded-full px-2 py-0.5 text-center text-body-sm font-semibold", n > 0 && of === undefined ? "bg-primary text-white" : "bg-sunken text-text-secondary")}>{of !== undefined ? `${n}/${of}` : n}</span>
-      </Link>
-    </li>
-  );
-}
-
-export function OrgWeek({ o }: { o: NonNullable<Dashboard["org"]> }) {
-  const share = (d: { punched_in: number; outdoor: number }) => pct(d.punched_in + d.outdoor, o.total);
-  const avg = o.week.length ? Math.round(o.week.reduce((s, d) => s + share(d), 0) / o.week.length) : 0;
-  return (
-    <Panel title="Attendance, last 7 days" art="insights" action={<Aside>avg {avg}%</Aside>}>
-      <Bars
-        label="Share of people present on each of the last 7 days"
-        max={100}
-        items={o.week.map((d) => ({
-          key: d.date,
-          label: weekday(d.date).slice(0, 3),
-          value: share(d),
-          title: `${weekday(d.date)}: ${share(d)}% present (${d.punched_in} in, ${d.outdoor} outdoor, ${d.on_leave} on leave)`,
-        }))}
-      />
     </Panel>
   );
 }

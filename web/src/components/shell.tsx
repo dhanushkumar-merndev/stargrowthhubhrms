@@ -1,12 +1,12 @@
 "use client";
 
 // Signed-in frame. Desktop: a full sidebar. Tablet: the same links as an icon
-// rail. Phone: a top bar with a slide-out menu, and four links at the bottom.
+// rail. Phone: three links and the Menu button at the bottom.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { activeHref, navFor, type NavLink } from "@/lib/nav";
+import { activeHref, navFor, placeName, type NavLink } from "@/lib/nav";
 import { roleLabel } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
@@ -36,17 +36,17 @@ function Frame({ path, children }: { path: string; children: React.ReactNode }) 
   return (
     <div className="md:pl-20 lg:pl-64">
       <nav aria-label="Sidebar" className="fixed inset-y-0 left-0 z-30 hidden w-20 flex-col overflow-y-auto border-r border-border bg-surface pt-[env(safe-area-inset-top)] md:flex lg:w-64 print:hidden">
-        <Brand className="justify-center px-3 pb-6 pt-5 lg:justify-start lg:px-6" compact />
+        <Brand className="justify-center px-3 pb-4 pt-4 lg:justify-start lg:px-6" compact />
         <Links path={path} reviews={reviews} rail />
         <Me rail />
       </nav>
       {menu && <Drawer path={path} reviews={reviews} onClose={close} />}
       <div inert={menu}>
-        <TopBar path={path} onMenu={() => setMenuOn(path)} menu={menu} />
+        <TopBar path={path} />
         <div key={path} className="page rise min-h-[calc(100dvh-68px)] pb-[calc(90px+env(safe-area-inset-bottom))] md:pb-12">
           {children}
         </div>
-        <NavBar caps={caps} reviews={reviews} />
+        <NavBar caps={caps} reviews={reviews} menu={menu} onMenu={() => setMenuOn(path)} />
       </div>
     </div>
   );
@@ -65,12 +65,11 @@ function Brand({ className, compact }: { className?: string; compact?: boolean }
   );
 }
 
-function TopBar({ path, onMenu, menu }: { path: string; onMenu: () => void; menu: boolean }) {
+function TopBar({ path }: { path: string }) {
   const { context, caps } = useSession();
   const unread = useUnread();
   const { workspace, admin } = navFor(caps);
-  const links = [...workspace, ...admin];
-  const here = links.find((l) => l.href === activeHref(path, links))?.label ?? (path.startsWith("/action") ? "Actions" : null);
+  const here = placeName(path, [...workspace, ...admin]);
   const name = context?.employee.name ?? "";
   return (
     <div className="sticky top-0 z-20 border-b border-border bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur-lg print:hidden">
@@ -92,9 +91,6 @@ function TopBar({ path, onMenu, menu }: { path: string; onMenu: () => void; menu
         <Link href="/profile" aria-label="My profile" className="press grid size-11 place-items-center rounded-full hover:bg-sunken">
           <Avatar name={name} size={36} />
         </Link>
-        <button type="button" aria-label="Open menu" aria-expanded={menu} onClick={onMenu} className="press grid size-11 place-items-center rounded-full md:hidden">
-          <Glyph name="menu" size={26} />
-        </button>
       </div>
     </div>
   );
@@ -104,7 +100,6 @@ function Links({ path, reviews, rail }: { path: string; reviews: number; rail?: 
   const { caps } = useSession();
   const { workspace, admin } = navFor(caps);
   const on = activeHref(path, [...workspace, ...admin]);
-  const more: NavLink = { href: "/action", label: caps.isHrOrAdmin ? "All actions" : "More actions", art: "grid_view" };
   const list = (title: string, links: NavLink[]) => (
     <>
       <p className={cx("mb-2 px-3 text-[12px] font-medium uppercase tracking-[0.08em] text-text-secondary", rail && "hidden lg:block")}>{title}</p>
@@ -114,9 +109,9 @@ function Links({ path, reviews, rail }: { path: string; reviews: number; rail?: 
             <Link
               href={l.href}
               title={rail ? l.label : undefined}
-              aria-current={l.href === on || (l === more && path === "/action") ? "page" : undefined}
+              aria-current={l.href === on ? "page" : undefined}
               className={cx(
-                "press relative flex min-h-11 items-center gap-3.5 rounded-button px-3 text-[15px] font-medium text-text hover:bg-sunken",
+                "press relative flex min-h-11 items-center gap-3.5 lg:min-h-10 rounded-button px-3 text-[15px] font-medium text-text hover:bg-sunken",
                 "aria-[current=page]:bg-primary-soft aria-[current=page]:font-semibold aria-[current=page]:text-primary",
                 rail && "max-lg:flex-col max-lg:justify-center max-lg:gap-1 max-lg:px-1 max-lg:py-2 max-lg:text-center max-lg:text-[11px] max-lg:leading-tight",
               )}
@@ -132,11 +127,11 @@ function Links({ path, reviews, rail }: { path: string; reviews: number; rail?: 
   );
   return (
     <div className={cx("px-3", rail && "max-lg:px-1.5")}>
-      {list("My workspace", admin.length ? workspace : [...workspace, more])}
+      {list("My workspace", workspace)}
       {admin.length > 0 && (
         <>
-          <hr className="mx-2 my-4 border-border" />
-          {list("Administration", [...admin, more])}
+          <hr className="mx-2 my-3 border-border" />
+          {list("Administration", admin)}
         </>
       )}
     </div>

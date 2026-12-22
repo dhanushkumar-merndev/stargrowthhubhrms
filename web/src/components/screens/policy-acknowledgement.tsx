@@ -44,7 +44,7 @@ export function PolicyAcknowledgement() {
   }
 
   return (
-    <main className="min-h-dvh bg-surface">
+    <main className="min-h-dvh">
       <PageTitle title="Company policies and terms" action={
         <Button type="button" variant="text" disabled={busy} onClick={() => void logout().catch(() => undefined)}>Sign out</Button>
       } />

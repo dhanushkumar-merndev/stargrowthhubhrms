@@ -1,7 +1,6 @@
-import { MyRequests } from "@/components/screens/requests";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "My requests · HRMS" };
-
+// My requests live beside applying for leave; old links and notices land there.
 export default function RequestsPage() {
-  return <MyRequests />;
+  redirect("/leave?tab=history");
 }

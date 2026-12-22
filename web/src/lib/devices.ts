@@ -195,20 +195,20 @@ export function deviceTab(v: string | undefined | null): DeviceTab {
 
 export const DAY_STATUS: Record<DayStatus, { label: string; tone: Tone }> = {
   in_office: { label: "In office", tone: "success" },
-  checked_out: { label: "Checked out", tone: "info" },
+  checked_out: { label: "Punched out", tone: "info" },
   app_checkout: { label: "Out via app", tone: "info" },
   outdoor: { label: "Outdoor work", tone: "success" },
-  corrected: { label: "Checked out · fixed by HR", tone: "info" },
-  forgot_checkout: { label: "Forgot to check out", tone: "warning" },
-  no_checkout: { label: "No check-out", tone: "warning" },
+  corrected: { label: "Punched out · fixed by HR", tone: "info" },
+  forgot_checkout: { label: "Forgot to punch out", tone: "warning" },
+  no_checkout: { label: "No punch-out", tone: "warning" },
   not_in: { label: "Not in yet", tone: "neutral" },
   absent: { label: "Absent", tone: "neutral" },
 };
 
 export const SCAN_KIND: Record<ScanKind, { label: string; tone: Tone; title: string }> = {
-  in: { label: "IN", tone: "success", title: "First scan of the day (check-in)" },
-  out: { label: "OUT", tone: "info", title: "Latest counted scan (check-out); moves if they scan again later" },
-  extra: { label: "EXTRA", tone: "neutral", title: "Counted scan between check-in and check-out" },
+  in: { label: "IN", tone: "success", title: "First scan of the day (punch-in)" },
+  out: { label: "OUT", tone: "info", title: "Latest counted scan (punch-out); moves if they scan again later" },
+  extra: { label: "EXTRA", tone: "neutral", title: "Counted scan between punch-in and punch-out" },
   duplicate: { label: "DUP", tone: "neutral", title: "Repeat scan inside the duplicate window: kept, not counted" },
 };
 
@@ -387,7 +387,7 @@ export function devicePayload(f: DeviceForm, id?: string): Record<string, unknow
 
 export function correctionErrors(outTime: string, reason: string, clearing: boolean): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!clearing && !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) e.outTime = "Enter the check-out time (HH:MM).";
+  if (!clearing && !/^([01]\d|2[0-3]):[0-5]\d$/.test(outTime)) e.outTime = "Enter the punch-out time (HH:MM).";
   const r = reason.trim();
   if (r.length < 3) e.reason = "Give a reason (at least 3 characters).";
   else if (r.length > 300) e.reason = "Keep the reason under 300 characters.";

@@ -417,7 +417,7 @@ export function PillTabs<K extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+    <div role="tablist" aria-label={label} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -434,6 +434,24 @@ export function PillTabs<K extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** Pills that open sibling pages (My work: Tasks, Daily report). */
+export function LinkTabs({ label, tabs, current }: { label: string; tabs: readonly { href: string; label: string }[]; current: string }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap gap-2">
+      {tabs.map((t) => (
+        <Link
+          key={t.href}
+          href={t.href}
+          aria-current={t.href === current ? "page" : undefined}
+          className={cx("press inline-flex min-h-10 items-center rounded-full px-4 text-body-md font-semibold", t.href === current ? "bg-primary text-white" : "border border-border bg-surface text-text hover:border-rim")}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
   );
 }
 

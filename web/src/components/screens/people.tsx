@@ -34,8 +34,8 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
   const [photo, setPhoto] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  if (q.error) return <><PageTitle title="My profile" back="/action" /><ErrorState message={msg(q.error, "Could not load your profile.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="My profile" back="/action" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title="My profile" back="/home" /><ErrorState message={msg(q.error, "Could not load your profile.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title="My profile" back="/home" /><LoadingState /></>;
   const p = q.data;
   const pending = p.profile_request && ["submitted", "under_review", "returned", "draft"].includes(p.profile_request.state) ? p.profile_request : null;
 
@@ -50,7 +50,7 @@ export function ProfileScreen({ now = new Date() }: { now?: Date }) {
 
   return (
     <>
-      <PageTitle title="My profile" back="/action" action={settingsLink} />
+      <PageTitle title="My profile" back="/home" action={settingsLink} />
       <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-none">
         {notice && <Banner tone="success">{notice}</Banner>}
         <SectionCard>
@@ -365,7 +365,7 @@ function DirectoryList({ initial }: { initial: { q?: string; team?: string; page
   const total = list.data?.total ?? 0;
   return (
     <>
-      <PageTitle title="People" back="/action" />
+      <PageTitle title="People" back="/home" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-3 p-page">
         <TextField label="Search" type="search" placeholder="Name, ID or designation" value={search} onChange={(e) => setSearch(e.target.value)} />
         <div>

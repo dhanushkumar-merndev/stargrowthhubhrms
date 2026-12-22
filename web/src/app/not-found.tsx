@@ -9,8 +9,8 @@ export default function NotFound() {
         <span className="grid size-[92px] place-items-center rounded-full bg-primary-soft">
           <Art name="construction" size={40} />
         </span>
-        <h1 className="display text-[34px]">Not available yet</h1>
-        <p className="text-body-md text-text-secondary">This part of HRMS is not on the web yet. It is coming soon.</p>
+        <h1 className="display text-[34px]">Page not found</h1>
+        <p className="text-body-md text-text-secondary">This page does not exist or has moved.</p>
         <Link href="/home" className="press inline-flex min-h-[52px] items-center rounded-button bg-primary px-6 font-semibold text-white">
           Go home
         </Link>

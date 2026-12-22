@@ -120,6 +120,11 @@ function dayDiff(a: string, b: string): number {
   return Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 }
 
+/** Medical leave always needs the certificate; other types when HR says so. */
+export function needsCertificate(t: Pick<LeaveType, "requires_attachment" | "attachment_class"> | undefined): boolean {
+  return Boolean(t && (t.requires_attachment || t.attachment_class === "medical"));
+}
+
 /** Client checks before asking the server; the server checks everything again. */
 export function leaveFormErrors(f: LeaveForm, type: LeaveType | undefined, today: string): Record<string, string> {
   const e: Record<string, string> = {};
@@ -134,7 +139,7 @@ export function leaveFormErrors(f: LeaveForm, type: LeaveType | undefined, today
       e.start_date = `Apply at least ${type.advance_notice_days} day(s) ahead.`;
     if (!e.end_date && isDate(f.end) && type.max_consecutive_days && dayDiff(f.start, f.end) + 1 > type.max_consecutive_days)
       e.end_date = `At most ${type.max_consecutive_days} days in one request.`;
-    if (type.requires_attachment && !f.hasAttachment) e.attachment = "Attach a supporting document.";
+    if (needsCertificate(type) && !f.hasAttachment) e.attachment = type.attachment_class === "medical" ? "Add your medical certificate." : "Attach a supporting document.";
   }
   const r = f.reason.trim();
   if (r.length < 3) e.reason = "Tell your approver why (at least 3 characters).";

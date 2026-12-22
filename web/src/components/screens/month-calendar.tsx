@@ -1,68 +1,99 @@
 "use client";
 
-// A month of attendance as dates with a status dot. Status is always in the
+// A month of days with coloured dots. The kind of day is always in the
 // accessible name and the tooltip; the dot only reinforces it.
 
 import Link from "next/link";
 import { useState } from "react";
-import { type DayRow, addDays, dayStatus, monthRange } from "@/lib/attendance";
+import { DAY_KIND, type DayKind, type DayRow, addDays, dayKinds, dayStatus, monthRange } from "@/lib/attendance";
 import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
-import { Art, type Tone, cx } from "../ui";
+import { Art, cx } from "../ui";
 
-function dotOf(r: DayRow | undefined): string {
-  if (!r || r.status === "upcoming" || r.status === "weekly_off" || r.status === "day_off") return "bg-transparent";
-  if (r.status === "holiday") return "bg-[#975ebc]";
-  return { success: "bg-[#2c8a5a]", warning: "bg-[#e0a31f]", error: "bg-[#d2334b]", info: "bg-[#4f86c6]", neutral: "bg-transparent" }[dayStatus(r).tone];
+export function Legend({ kinds, className }: { kinds: DayKind[]; className?: string }) {
+  return (
+    <ul aria-label="Colours" className={cx("flex flex-wrap gap-x-4 gap-y-1.5 text-body-sm text-text-secondary", className)}>
+      {kinds.map((k) => (
+        <li key={k} className="flex items-center gap-1.5">
+          <i aria-hidden className={cx("size-2.5 rounded-full", DAY_KIND[k].dot)} />
+          {DAY_KIND[k].label}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
-const LEGEND: [string, string][] = [
-  ["bg-[#2c8a5a]", "Present"],
-  ["bg-[#e0a31f]", "Late / pending"],
-  ["bg-[#d2334b]", "Absent / fix"],
-  ["bg-[#4f86c6]", "Leave"],
-  ["bg-[#975ebc]", "Holiday"],
-];
+/** Left and right around a month's name. */
+export function MonthNav({ label, onPrev, onNext, nextDisabled, middle }: { label: string; onPrev: () => void; onNext: () => void; nextDisabled?: boolean; middle?: React.ReactNode }) {
+  const arrow = "press grid size-10 place-items-center rounded-full border border-border hover:bg-sunken disabled:opacity-35";
+  return (
+    <>
+      <button type="button" aria-label="Previous month" className={arrow} onClick={onPrev}>
+        <Glyph name="chevron_right" size={20} className="rotate-180" />
+      </button>
+      {middle ?? (
+        <span className="min-w-[124px] text-center font-semibold" aria-live="polite">
+          {label}
+        </span>
+      )}
+      <button type="button" aria-label="Next month" disabled={nextDisabled} className={arrow} onClick={onNext}>
+        <Glyph name="chevron_right" size={20} />
+      </button>
+    </>
+  );
+}
+
+export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+/** Dates of the month with the empty places before the 1st (Monday first). */
+export function monthDays(from: string): { lead: number; dates: string[] } {
+  const first = new Date(`${from}T00:00:00Z`);
+  const n = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  return { lead: (first.getUTCDay() + 6) % 7, dates: Array.from({ length: n }, (_, i) => `${from.slice(0, 8)}${String(i + 1).padStart(2, "0")}`) };
+}
 
 export function CalendarDays({ from, rows, today, week = false }: { from: string; rows: DayRow[]; today: string; week?: boolean }) {
   const byDate = new Map(rows.map((r) => [r.shift_date, r]));
-  const first = new Date(`${from}T00:00:00Z`);
-  const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
-  const lead = (first.getUTCDay() + 6) % 7; // Monday first
+  const { lead, dates } = monthDays(from);
   // `week`: on phones only the current week shows until the month is opened.
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const sunday = addDays(monday, 6);
+  const seen = new Set(rows.flatMap(dayKinds));
   return (
     <>
       <div className="grid grid-cols-7 text-center text-[12px] font-medium text-text-secondary" aria-hidden>
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+        {WEEKDAYS.map((d) => (
           <span key={d}>{d}</span>
         ))}
       </div>
       <div className="mt-2 grid grid-cols-7 gap-y-1.5">
-        {Array.from({ length: days }, (_, i) => {
-          const d = i + 1;
-          const date = `${from.slice(0, 8)}${String(d).padStart(2, "0")}`;
+        {dates.map((date, i) => {
           const r = byDate.get(date);
-          const s: { label: string; tone: Tone } = r ? dayStatus(r) : { label: "No schedule", tone: "neutral" };
+          const kinds = r ? dayKinds(r) : [];
+          const off = kinds.filter((k) => ["half", "permission"].includes(k)).map((k) => DAY_KIND[k].label);
+          const label = r ? [dayStatus(r).label, ...off].join(", ") : "No schedule";
           const isToday = date === today;
-          const off = r && ["weekly_off", "day_off"].includes(r.status);
+          const quiet = !r || ["weekly_off", "day_off"].includes(r.status);
           const props = {
-            "aria-label": `${d}, ${s.label}`,
-            title: s.label,
+            "aria-label": `${i + 1}, ${label}`,
+            title: label,
             "aria-current": isToday ? ("date" as const) : undefined,
             style: i === 0 ? { gridColumnStart: lead + 1 } : undefined,
             className: cx(
               "mx-auto flex h-11 w-full max-w-[46px] flex-col items-center justify-center gap-[5px] rounded-[13px] text-[15px] font-medium",
-              isToday ? "bg-primary text-white" : off || !r ? "text-placeholder" : "text-text",
+              isToday ? "bg-primary text-white" : quiet ? "text-placeholder" : "text-text",
               r && !isToday && "hover:bg-sunken",
               week && (date < monday || date > sunday) && "max-md:hidden",
             ),
           };
           const body = (
             <>
-              {d}
-              <i aria-hidden className={cx("size-[7px] rounded-full", dotOf(r), isToday && r && dotOf(r) !== "bg-transparent" && "ring-1 ring-white")} />
+              {i + 1}
+              <span aria-hidden className="flex h-[7px] gap-[3px]">
+                {kinds.slice(0, 2).map((k) => (
+                  <i key={k} className={cx("size-[7px] rounded-full", DAY_KIND[k].dot, isToday && "ring-1 ring-white")} />
+                ))}
+              </span>
             </>
           );
           return r ? (
@@ -76,14 +107,7 @@ export function CalendarDays({ from, rows, today, week = false }: { from: string
           );
         })}
       </div>
-      <ul className={cx("mt-4 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-3.5 text-[12px] text-text-secondary", week && "max-md:hidden")}>
-        {LEGEND.map(([dot, label]) => (
-          <li key={label} className="flex items-center gap-1.5">
-            <i aria-hidden className={cx("size-2 rounded-full", dot)} />
-            {label}
-          </li>
-        ))}
-      </ul>
+      {seen.size > 0 && <Legend kinds={(Object.keys(DAY_KIND) as DayKind[]).filter((k) => seen.has(k))} className={cx("mt-4 border-t border-border pt-3.5", week && "max-md:hidden")} />}
     </>
   );
 }
@@ -95,7 +119,6 @@ export function MonthCalendar({ today }: { today: string }) {
   const range = monthRange(today, delta);
   const q = useRpc<{ rows: DayRow[] }>("list_my_attendance", { p_from: range.from, p_to: range.to });
   const week = delta === 0 && !open;
-  const arrow = "press grid size-10 place-items-center rounded-full border border-border hover:bg-sunken disabled:opacity-35";
   return (
     <section aria-label="Attendance" className="panel p-4 sm:p-card">
       <div className="mb-4 flex items-center gap-2">
@@ -103,19 +126,23 @@ export function MonthCalendar({ today }: { today: string }) {
         <h2 className="flex-1 text-[19px] font-semibold tracking-[-0.03em]">
           <Link href="/attendance">Attendance</Link>
         </h2>
-        <button type="button" aria-label="Previous month" className={arrow} onClick={() => setDelta(delta - 1)}>
-          <Glyph name="chevron_right" size={20} className="rotate-180" />
-        </button>
-        <span className="min-w-[112px] text-center text-body-md font-semibold max-md:hidden" aria-live="polite">
-          {range.label}
-        </span>
-        <button type="button" aria-expanded={!week} aria-label={`${open ? "Show this week" : "Show full month"} · ${range.label}`} onClick={() => setOpen(!open)} className="flex min-h-10 items-center gap-0.5 whitespace-nowrap px-1 text-body-md font-semibold md:hidden">
-          {range.label.replace(/^(\w{3})\w*/, "$1")}
-          {delta === 0 && <Glyph name="expand_more" size={18} className={cx("transition-transform", open && "rotate-180")} />}
-        </button>
-        <button type="button" aria-label="Next month" disabled={delta >= 0} className={arrow} onClick={() => setDelta(Math.min(0, delta + 1))}>
-          <Glyph name="chevron_right" size={20} />
-        </button>
+        <MonthNav
+          label={range.label}
+          onPrev={() => setDelta(delta - 1)}
+          onNext={() => setDelta(Math.min(0, delta + 1))}
+          nextDisabled={delta >= 0}
+          middle={
+            <>
+              <span className="min-w-[112px] text-center text-body-md font-semibold max-md:hidden" aria-live="polite">
+                {range.label}
+              </span>
+              <button type="button" aria-expanded={!week} aria-label={`${open ? "Show this week" : "Show full month"} · ${range.label}`} onClick={() => setOpen(!open)} className="flex min-h-10 items-center gap-0.5 whitespace-nowrap px-1 text-body-md font-semibold md:hidden">
+                {range.label.replace(/^(\w{3})\w*/, "$1")}
+                {delta === 0 && <Glyph name="expand_more" size={18} className={cx("transition-transform", open && "rotate-180")} />}
+              </button>
+            </>
+          }
+        />
       </div>
       <CalendarDays from={range.from} rows={q.data?.rows ?? []} today={today} week={week} />
     </section>

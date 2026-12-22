@@ -333,69 +333,34 @@ describe("PasswordForm", () => {
 });
 
 describe("tabs", () => {
-  it("the bottom bar has four links, marks the current one and counts reviews", () => {
-    nav.path = "/action";
-    render(<NavBar caps={{ canReview: true }} reviews={3} />);
-    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Attendance", "Approvals3", "Actions"]);
-    expect(screen.getByRole("link", { name: "Actions" })).toHaveAttribute("aria-current", "page");
+  it("the bottom bar has three links and the menu, marks the current one and counts reviews", async () => {
+    nav.path = "/approvals";
+    const onMenu = vi.fn();
+    const { unmount } = render(<NavBar caps={{ canReview: true }} reviews={3} onMenu={onMenu} />);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Attendance", "Approvals3"]);
+    expect(screen.getByRole("link", { name: /Approvals/ })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
+    await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    expect(onMenu).toHaveBeenCalledOnce();
+    unmount();
+    render(<NavBar caps={{ canReview: false }} />);
+    expect(screen.getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Attendance", "Leave"]);
   });
 
-  it("Actions groups rows under plain section headings", async () => {
-    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
+  it("More tools groups HR's screens under plain headings and hides Admin setup", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")) });
     wrap(<Action />);
-    const leave = await screen.findByRole("region", { name: "Leave & holidays" });
-    expect(within(leave).getByRole("link", { name: /Apply for leave/ })).toHaveAttribute("href", "/leave?tab=apply");
-    expect(screen.getByRole("region", { name: "Me & company" })).toBeInTheDocument();
+    const people = await screen.findByRole("region", { name: "People" });
+    expect(within(people).getByRole("link", { name: /Teams/ })).toHaveAttribute("href", "/admin/teams");
+    expect(screen.queryByRole("link", { name: /Organization/ })).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
   });
 
-  it("Actions keeps the chosen group in the address bar, so Back returns to HR", async () => {
-    const original = window.location.href;
-    window.history.replaceState(null, "", "/action");
-    try {
-      mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")) });
-      wrap(<Action />);
-      await userEvent.click((await screen.findAllByRole("tab"))[1]);
-      expect(window.location.search).toBe("?tab=hr");
-      expect(screen.getByRole("tab", { name: "HR" })).toHaveAttribute("aria-selected", "true");
-      await userEvent.click(screen.getByRole("tab", { name: "User" }));
-      expect(window.location.search).toBe("");
-    } finally {
-      window.sessionStorage.clear();
-      window.history.replaceState(null, "", original);
-    }
-  });
-
-  it("Actions opens on the group in ?tab=", async () => {
-    mockFetch({ "/rpc/get_session_context": () => ok(ctx("admin")) });
-    wrap(<Action tab="admin" />);
-    expect(await screen.findByRole("link", { name: /Organization/ })).toHaveAttribute("href", "/admin/organization");
-  });
-
-  it("Action shows HR and Admin groups only to those roles", async () => {
-    mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")) });
+  it("More tools has nothing for an employee who opens the address", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
     wrap(<Action />);
-    const tabs = await screen.findAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["User", "HR"]);
-    await userEvent.click(tabs[1]);
-    expect(screen.getByRole("link", { name: /Approvals/ })).toHaveAttribute("href", "/approvals");
-    expect(screen.queryByRole("link", { name: /Organization/ })).toBeNull();
-  });
-
-  it("Action rows show paid leave left, requests waiting and reviews waiting", async () => {
-    mockFetch({
-      "/rpc/get_session_context": () => ok(ctx("hr")),
-      "/rpc/get_home_summary": () => ok({ pending_reviews: 4 }),
-      "/rpc/get_leave_balances": () => ok({ balances: [{ available_units: 9 }, { available_units: 4 }, { available_units: null }], leave_year: 2026, leave_year_start_month: 1 }),
-      "/rpc/list_my_requests": () => ok([{ id: "a", kind: "leave", state: "submitted" }, { id: "b", kind: "late", state: "under_review" }, { id: "c", kind: "wfh", state: "approved" }]),
-    });
-    wrap(<Action />);
-    expect(await screen.findByText("6.5 days of paid leave left")).toBeInTheDocument();
-    expect(await screen.findByText("2 waiting for approval")).toBeInTheDocument();
-    await userEvent.click((await screen.findAllByRole("tab"))[1]);
-    expect(await screen.findByText("4 waiting for your decision")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Approvals/ })).toHaveTextContent("4");
+    expect(await screen.findByText("Only for HR and Admin")).toBeInTheDocument();
+    expect(screen.queryByRole("region")).toBeNull();
   });
 
   it("Home greets by first name and shows the office clock", async () => {
@@ -403,8 +368,6 @@ describe("tabs", () => {
     wrap(<Home now={new Date("2026-11-14T03:30:00Z")} />);
     expect(await screen.findByRole("heading", { name: "Good morning, Asha" })).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Today" })).getByRole("img", { name: "Office time 09:00 AM" })).toBeInTheDocument();
-    const quick = screen.getByRole("navigation", { name: "Quick actions" });
-    expect(within(quick).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/leave?tab=apply", "/requests", "/salary", "/work"]);
   });
 });
 

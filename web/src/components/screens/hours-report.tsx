@@ -76,7 +76,7 @@ export function HoursReport({ now = new Date(), initial = {} }: { now?: Date; in
   if (!caps.isHrOrAdmin) {
     return (
       <>
-        <PageTitle title="Hours report" back="/action?tab=hr" />
+        <PageTitle title="Hours report" back="/action" />
         <EmptyState art="lock" title="Not available" body="Only HR and Admin can see the hours report." />
       </>
     );
@@ -108,7 +108,7 @@ export function HoursReport({ now = new Date(), initial = {} }: { now?: Date; in
   const pages = q.data ? Math.max(1, Math.ceil(q.data.total / PAGE)) : 1;
   return (
     <>
-      <PageTitle title="Hours report" back="/action?tab=hr" />
+      <PageTitle title="Hours report" back="/action" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         <div className="grid grid-cols-2 gap-3">
           <TextField label="From" type="date" value={from} max={to} onChange={(e) => (setFrom(e.target.value), setPage(0))} />

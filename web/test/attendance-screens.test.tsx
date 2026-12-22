@@ -75,7 +75,7 @@ describe("Punch screen", () => {
     });
     wrap(<Punch deps={punchDeps()} />);
     expect(await screen.findByText("No shift today")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Check in" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Punch in" })).not.toBeInTheDocument();
   });
 
   it("explains why punching is blocked", async () => {
@@ -101,7 +101,7 @@ describe("Punch screen", () => {
     device = { device_id: "dev9", platform: "web", credential_id: "AAAAAAAAAAAAAAAAAAAAAA", label: "Chrome" };
     await userEvent.click(setup);
     expect(deps.credentials.create).toHaveBeenCalledOnce();
-    expect(await screen.findByRole("button", { name: "Check in" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Punch in" })).toBeInTheDocument();
   });
 
   it("shows a passkey setup failure and stays on setup", async () => {
@@ -129,9 +129,9 @@ describe("Punch screen", () => {
     wrap(<Punch deps={deps} />);
     await userEvent.click(await screen.findByRole("button", { name: "Check my location" }));
     expect(await screen.findByText(/You are inside the office area/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Check in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Punch in" }));
     const done = await screen.findByRole("status");
-    expect(done).toHaveTextContent("Checked in");
+    expect(done).toHaveTextContent("Punched in");
     expect(done).toHaveTextContent("9:58 AM");
     const [path, body] = (deps.post as ReturnType<typeof vi.fn>).mock.calls.at(-1)!;
     expect(path).toBe("/punch");
@@ -151,8 +151,8 @@ describe("Punch screen", () => {
       "/rpc/get_my_web_device": () => ok({ device_id: "dev9", platform: "web", credential_id: null, label: null }),
     });
     wrap(<Punch deps={deps} />);
-    expect(await screen.findByText("Checked in at 10:15 AM")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Check out" }));
+    expect(await screen.findByText("Punched in at 10:15 AM")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Punch out" }));
     expect(await screen.findByText("Late by 15m")).toBeInTheDocument();
     expect(screen.getByText("Left before the shift ended")).toBeInTheDocument();
     expect((deps.post as ReturnType<typeof vi.fn>).mock.calls[0][1].target_id).toBe("sess1");
@@ -171,7 +171,7 @@ describe("Punch screen", () => {
       "/rpc/get_my_web_device": () => ok({ device_id: "dev9", platform: "web", credential_id: "AAAAAAAAAAAAAAAAAAAAAA", label: "Old laptop" }),
     });
     wrap(<Punch deps={deps} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Check in" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Punch in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("cancelled");
     await userEvent.click(screen.getByRole("button", { name: /Set up this device again/ }));
     await waitFor(() => expect(deps.credentials.create).toHaveBeenCalledOnce());
@@ -188,9 +188,9 @@ describe("Punch screen", () => {
       "/rpc/get_my_web_device": () => ok({ device_id: "dev9", platform: "web", credential_id: null, label: null }),
     });
     wrap(<Punch deps={deps} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Check in" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Punch in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("outside the office area");
-    expect(screen.getByRole("button", { name: "Check in" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Punch in" })).toBeEnabled();
   });
 
   it("warns when the location looks outside the area (display only)", async () => {
@@ -203,7 +203,7 @@ describe("Punch screen", () => {
     wrap(<Punch deps={deps} />);
     await userEvent.click(await screen.findByRole("button", { name: "Check my location" }));
     expect(await screen.findByText(/You may be outside the office area/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Check in" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Punch in" })).toBeEnabled();
   });
 
   it("offers a retry when loading fails", async () => {
@@ -252,7 +252,7 @@ describe("My attendance", () => {
     expect(totals).toHaveTextContent("9h 00m");
     expect(within(totals).getByLabelText("1 Late")).toBeInTheDocument();
     expect(within(totals).getByLabelText("1 In progress")).toBeInTheDocument();
-    expect(totals).toHaveTextContent("Today is added to the totals when you check out.");
+    expect(totals).toHaveTextContent("Today is added to the totals when you punch out.");
     const days = screen.getAllByRole("list").find((l) => l.closest("section") === null)!;
     const items = within(days).getAllByRole("listitem");
     expect(items).toHaveLength(3);
@@ -289,7 +289,7 @@ describe("My attendance", () => {
       "/rpc/list_my_attendance": () => ok({ rows: [row("2026-11-13"), row("2026-11-12", { status: "needs_correction", effective_out_at: null })], totals: {} }),
     });
     wrap(<Attendance now={NOW} filter="needs_correction" />);
-    expect(await screen.findByRole("link", { name: /Fix check-out for/ })).toHaveAttribute("href", "/corrections/new?date=2026-11-12&fix=out");
+    expect(await screen.findByRole("link", { name: /Fix punch-out for/ })).toHaveAttribute("href", "/corrections/new?date=2026-11-12&fix=out");
     expect(screen.queryByRole("link", { name: /Fri 13: Present/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove filter" }));
     expect(await screen.findByRole("link", { name: /Fri 13: Present/ })).toBeInTheDocument();
@@ -323,7 +323,7 @@ describe("Attendance day", () => {
         }),
     });
     wrap(<AttendanceDay date="2026-11-13" />);
-    expect(await screen.findByText("Check-in · 10:20 AM")).toBeInTheDocument();
+    expect(await screen.findByText("Punch-in · 10:20 AM")).toBeInTheDocument();
     expect(screen.getByText("12 m away")).toBeInTheDocument();
     expect(screen.queryByText(/HR H/)).not.toBeInTheDocument();
     expect(screen.getByText("Late by")).toBeInTheDocument();
@@ -352,7 +352,7 @@ describe("Correction form", () => {
     const calls = mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
     wrap(<CorrectionForm now={NOW} />);
     await userEvent.click(await screen.findByRole("button", { name: "Send to HR" }));
-    expect(screen.getByText("Enter the check-in time.")).toBeInTheDocument();
+    expect(screen.getByText("Enter the time you came in.")).toBeInTheDocument();
     expect(screen.getByText(/at least 5 characters/)).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/rpc/save_correction_request")).toBe(false);
   });
@@ -374,8 +374,8 @@ describe("Correction form", () => {
       }),
     );
     wrap(<CorrectionForm initialDate="2026-11-13" now={NOW} />);
-    await userEvent.type(await screen.findByLabelText("Checked in at"), "22:00");
-    await userEvent.type(screen.getByLabelText("Checked out at"), "07:00");
+    await userEvent.type(await screen.findByLabelText("Came in at"), "22:00");
+    await userEvent.type(screen.getByLabelText("Left at"), "07:00");
     expect(screen.getByText(/Next day/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Reason"), "Night shift, phone died");
     await userEvent.click(screen.getByRole("button", { name: "Send to HR" }));
@@ -404,8 +404,8 @@ describe("Correction form", () => {
       },
     });
     wrap(<CorrectionForm initialDate="2026-11-13" now={NOW} />);
-    await userEvent.type(await screen.findByLabelText("Checked in at"), "09:00");
-    await userEvent.type(screen.getByLabelText("Checked out at"), "18:00");
+    await userEvent.type(await screen.findByLabelText("Came in at"), "09:00");
+    await userEvent.type(screen.getByLabelText("Left at"), "18:00");
     await userEvent.type(screen.getByLabelText("Reason"), "Forgot to punch");
     await userEvent.click(screen.getByRole("button", { name: "Send to HR" }));
     expect(await screen.findByText("Must be within the shift day")).toBeInTheDocument();

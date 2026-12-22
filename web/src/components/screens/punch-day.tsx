@@ -33,6 +33,7 @@ import {
 import { useSession } from "@/lib/session";
 import { addDays, minutesLabel } from "@/lib/tasks";
 import { useRpc } from "@/lib/use-rpc";
+import { CameraPhoto } from "../camera";
 import { useAction } from "../forms";
 import { HalfDayNotice } from "./half-day";
 import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
@@ -90,11 +91,14 @@ export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { 
               {d.app_out_reason && d.out_source === "app" && <p className="mt-1 text-body-sm text-text-secondary">Your reason: {d.app_out_reason}</p>}
             </SectionCard>
           ) : p.outdoor ? null : (
-            <EmptyState
+            <div className="panel overflow-hidden">
+              <div aria-hidden className="scene scene-day h-28 md:h-36" />
+              <EmptyState
               art="fingerprint"
               title={p.is_today ? "Not punched in yet" : "No punch that day"}
-              body={p.has_machines ? "Punch in at the attendance machine. Working outside today? Punch in for outdoor work below." : "Check in from the app."}
-            />
+              body={p.has_machines ? "Punch in at the machine. Working outside? Use the button below." : undefined}
+              />
+            </div>
           )}
 
           {p.outdoor && <OutdoorCard o={p.outdoor} tz={tz} />}
@@ -109,7 +113,7 @@ export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { 
                 onCancel={() => setOutdoor(false)}
                 onDone={() => {
                   setOutdoor(false);
-                  setNotice("Outdoor punch-in sent. It counts once HR or Admin approves it; you will be told.");
+                  setNotice("Sent. It counts once HR approves it.");
                   void q.mutate();
                 }}
               />
@@ -147,6 +151,11 @@ export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { 
         </div>
 
         <aside className="flex flex-col gap-2" aria-label="Actions">
+          {!p.has_machines && p.is_today && !d && !p.outdoor && !outdoor && (
+            <Link href="/punch" className="press inline-flex min-h-[52px] items-center justify-center rounded-button bg-primary px-4 font-semibold text-white">
+              Punch in
+            </Link>
+          )}
           {p.can_app_out && (
             <Button onClick={() => setSheet("out")}>{p.is_today ? "Punch out" : "Set my punch-out"}</Button>
           )}
@@ -157,16 +166,11 @@ export function MyPunchDay({ initialDate, now, outdoorOpen = false, locate }: { 
           )}
           {p.can_request_fix && (
             <Button variant="outlined" onClick={() => setSheet("fix")}>
-              A time is wrong? Ask HR to fix it
+              Wrong time? Ask HR to fix it
             </Button>
           )}
-          {!p.has_machines && p.is_today && !d && (
-            <Link href="/punch" className="inline-flex min-h-12 items-center justify-center rounded-button px-4 font-semibold text-primary">
-              Check in from the app
-            </Link>
-          )}
           <Link href={`/attendance/${p.date}`} className="inline-flex min-h-10 items-center justify-center px-4 text-body-md text-primary">
-            Full day details
+            See this day
           </Link>
         </aside>
 
@@ -232,7 +236,7 @@ function OutdoorCard({ o, tz }: { o: Outdoor; tz: string }) {
         {o.punch_out_at ? ` · Out ${niceTime(o.punch_out_at, tz)}` : ""}
       </p>
       <p className="text-body-md text-text-secondary">{o.reason}</p>
-      {o.status === "pending" && <p className="mt-1 text-body-md">Waiting for HR or Admin to approve. The day counts once it is approved.</p>}
+      {o.status === "pending" && <p className="mt-1 text-body-md">Waiting for HR to approve.</p>}
       {o.status === "counted" && <p className="mt-1 text-body-md text-success">Approved{o.approved_by ? ` by ${o.approved_by}` : ""}. It counts as a working day.</p>}
       {o.status === "rejected" && (
         <p className="mt-1 text-body-md text-error">
@@ -329,15 +333,9 @@ function OutdoorPunchForm({ today, nowClock, initialDate, locate = roughLocation
   const [time, setTime] = useState("");
   const [reason, setReason] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
   const [errors, setErrors] = useState<Partial<Record<OutdoorField, string>>>({});
   const [step, setStep] = useState<string | null>(null);
   const a = useAction();
-  useEffect(() => () => void (preview && URL.revokeObjectURL(preview)), [preview]);
-  const pick = (f: File | null) => {
-    setPhoto(f);
-    setPreview(f && typeof URL.createObjectURL === "function" ? URL.createObjectURL(f) : null);
-  };
   return (
     <form
       noValidate
@@ -371,35 +369,15 @@ function OutdoorPunchForm({ today, nowClock, initialDate, locate = roughLocation
       }}
     >
       <h2 className="font-semibold">Outdoor punch-in</h2>
-      <p className="text-body-md text-text-secondary">For work away from the office. Forgot to punch? Pick the day (up to 7 days back) and the time you started. HR or Admin will approve it; the day counts once it is approved.</p>
+      <p className="text-body-md text-text-secondary">For work away from the office. The day counts once HR approves it.</p>
       {a.error && <Banner>{a.error}</Banner>}
       <div className="grid grid-cols-2 gap-3">
         <TextField label="Day" type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} error={errors.date} />
         <TextField label={day === today ? "Started at (optional)" : "Started at"} type="time" value={time} onChange={(e) => setTime(e.target.value)} error={errors.time} hint={day === today ? "Leave empty for right now" : undefined} />
       </div>
-      <TextArea label="Where are you, and what is the work?" value={reason} maxLength={500} rows={3} onChange={setReason} error={errors.reason} />
-      <div className="flex flex-col gap-2">
-        <label htmlFor="outdoor-photo" className="font-semibold">
-          Photo as proof
-        </label>
-        <input
-          id="outdoor-photo"
-          type="file"
-          accept="image/jpeg,image/png,image/*"
-          capture="environment"
-          className="text-body-md file:mr-3 file:min-h-10 file:rounded-button file:border-0 file:bg-primary file:px-4 file:font-semibold file:text-white"
-          onChange={(e) => pick(e.target.files?.[0] ?? null)}
-          aria-describedby={errors.photo ? "outdoor-photo-error" : undefined}
-        />
-        {errors.photo && (
-          <p id="outdoor-photo-error" className="text-body-sm text-error">
-            {errors.photo}
-          </p>
-        )}
-        {/* eslint-disable-next-line @next/next/no-img-element -- local preview of a blob URL */}
-        {preview && <img src={preview} alt="Your photo" className="max-h-72 w-full rounded-card object-contain" />}
-      </div>
-      <p className="text-body-sm text-text-secondary">Your location is added when your browser allows it.</p>
+      <TextArea label="Where are you? What work?" value={reason} maxLength={500} rows={3} onChange={setReason} error={errors.reason} />
+      <CameraPhoto label="Photo from where you are" photo={photo} onChange={setPhoto} error={errors.photo} />
+      <p className="text-body-sm text-text-secondary">Your location is added too, if you allow it.</p>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" busy={a.busy}>
           {step ?? "Send for approval"}
@@ -432,7 +410,7 @@ export function OutdoorReview({ now }: { now?: Date }) {
     }, "Could not approve.");
   return (
     <>
-      <PageTitle title="Outdoor punch-ins" back="/action?tab=hr" />
+      <PageTitle title="Outdoor punch-ins" back="/approvals" />
       <div className="mx-auto flex max-w-5xl flex-col gap-3 p-page">
         <PillTabs
           label="Period"
@@ -587,7 +565,7 @@ export function PunchFixes({ now }: { now?: Date }) {
     }, "Could not approve.");
   return (
     <>
-      <PageTitle title="Punch fix requests" back="/action?tab=hr" />
+      <PageTitle title="Punch fix requests" back="/approvals" />
       <div className="mx-auto flex max-w-5xl flex-col gap-3 p-page">
         <PillTabs
           label="Status"

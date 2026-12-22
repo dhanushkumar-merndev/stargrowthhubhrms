@@ -56,7 +56,7 @@ export function PasswordForm({ voluntary = false }: { voluntary?: boolean }) {
   }
 
   return (
-    <div className="min-h-dvh bg-surface">
+    <div>
       <PageTitle title={voluntary ? "Change password" : "Set a new password"} back={voluntary ? "/settings" : undefined} />
       <form onSubmit={submit} noValidate className="mx-auto flex max-w-[440px] flex-col gap-4 px-6 pb-10 pt-2">
         {!voluntary && (

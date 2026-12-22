@@ -152,7 +152,7 @@ describe("own attendance export rows", () => {
 describe("forgot-checkout self-fix", () => {
   it("offers the right fix only on days that need one", () => {
     expect(fixLink(day())).toBeNull();
-    expect(fixLink(day({ status: "needs_correction", effective_out_at: null }))).toEqual({ href: "/corrections/new?date=2026-11-03&fix=out", label: "Fix check-out for Tue, 3 Nov" });
+    expect(fixLink(day({ status: "needs_correction", effective_out_at: null }))).toEqual({ href: "/corrections/new?date=2026-11-03&fix=out", label: "Fix punch-out for Tue, 3 Nov" });
     expect(fixLink(day({ status: "needs_correction", effective_in_at: null, effective_out_at: null }))?.href).toBe("/corrections/new?date=2026-11-03");
     expect(fixLink(day({ status: "in_progress", effective_out_at: null }))).toBeNull(); // today, still at work
   });
@@ -175,7 +175,7 @@ describe("Attendance screen exports and fixes", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Download Excel" }));
     expect(click).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "Print / PDF" })).toHaveAttribute("href", "/attendance/print?month=2026-11");
-    expect(screen.getByRole("link", { name: "Fix check-out for Wed, 4 Nov" })).toHaveAttribute("href", "/corrections/new?date=2026-11-04&fix=out");
+    expect(screen.getByRole("link", { name: "Fix punch-out for Wed, 4 Nov" })).toHaveAttribute("href", "/corrections/new?date=2026-11-04&fix=out");
   });
 
   it("disables the download when there are no days", async () => {
@@ -226,9 +226,9 @@ describe("CorrectionForm fix=out", () => {
       "/rpc/save_correction_request": () => ok({ id: "r1" }),
     });
     wrap(<CorrectionForm initialDate="2026-11-13" fix="out" now={NOW} />);
-    expect(await screen.findByText("You checked in at 09:30. Enter the time you actually left.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Checked in at")).toHaveValue("09:30");
-    await userEvent.type(screen.getByLabelText("Checked out at"), "18:15");
+    expect(await screen.findByText("You punched in at 09:30. Enter the time you left.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Came in at")).toHaveValue("09:30");
+    await userEvent.type(screen.getByLabelText("Left at"), "18:15");
     await userEvent.type(screen.getByLabelText(/Reason/), "Forgot to punch out at the door");
     await userEvent.click(screen.getByRole("button", { name: "Send to HR" }));
     await screen.findByText("Correction sent");
@@ -243,7 +243,7 @@ describe("CorrectionForm fix=out", () => {
       "/rpc/list_my_attendance": () => ok({ rows: [day({ shift_date: "2026-11-13", effective_in_at: "2026-11-13T04:00:00Z", effective_out_at: null })], totals }),
     });
     wrap(<CorrectionForm initialDate="2026-11-13" fix="out" now={NOW} />);
-    const input = await screen.findByLabelText("Checked in at");
+    const input = await screen.findByLabelText("Came in at");
     await waitFor(() => expect(input).toHaveValue("09:30"));
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-11-12" } });
     expect(input).toHaveValue("");
@@ -256,14 +256,14 @@ describe("CorrectionForm fix=out", () => {
   it("without a recorded check-in asks for both times", async () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/list_my_attendance": () => ok({ rows: [], totals }) });
     wrap(<CorrectionForm initialDate="2026-11-13" fix="out" now={NOW} />);
-    expect(await screen.findByText("Enter the times you checked in and actually left.")).toBeInTheDocument();
-    expect(screen.getByLabelText("Checked in at")).toHaveValue("");
+    expect(await screen.findByText("Enter the times you came and left.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Came in at")).toHaveValue("");
   });
 
   it("does not load the day when no fix is asked", async () => {
     const calls = mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")) });
     wrap(<CorrectionForm initialDate="2026-11-13" now={NOW} />);
-    await screen.findByLabelText("Checked in at");
+    await screen.findByLabelText("Came in at");
     expect(calls.some((c) => c.path === "/rpc/list_my_attendance")).toBe(false);
   });
 });
@@ -540,8 +540,8 @@ describe("comp-off request", () => {
     const { AttendanceRequestForm } = await import("@/components/screens/request-forms");
     const calls = mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/save_attendance_request": () => ok({ id: "r1" }) });
     wrap(<AttendanceRequestForm kind="comp_off" initialDate="2026-11-09" now={NOW} />);
-    expect(await screen.findByRole("heading", { name: "Request comp-off" })).toBeInTheDocument();
-    expect(screen.getByText(/6 hours or more earns a full day/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Comp-off" })).toBeInTheDocument();
+    expect(screen.getByText(/6 hours gives a full day off/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-11-20" } });
     await userEvent.type(screen.getByLabelText(/Reason/), "Year-end stock count");
     await userEvent.click(screen.getByRole("button", { name: "Send to HR" }));
@@ -567,12 +567,12 @@ describe("comp-off request", () => {
 
   it("is labelled, editable and reviewable like the other attendance requests", async () => {
     const { KIND_LABEL, REVIEW_KINDS, editHref, ownerActions } = await import("@/lib/requests");
-    const { actionScopes } = await import("@/lib/menu");
+    const { askTiles } = await import("@/components/screens/leave-hub");
     expect(KIND_LABEL.comp_off).toBe("Comp-off");
     expect(REVIEW_KINDS.map((k) => k.id)).toContain("comp_off");
     expect(editHref({ kind: "comp_off", id: "r9" })).toBe("/requests/new/comp-off?edit=r9");
     expect(ownerActions({ kind: "comp_off", state: "submitted" }, false).edit).toBe(true);
     expect(ownerActions({ kind: "comp_off", state: "approved" }, false).cancel).toBe(false);
-    expect(actionScopes(caps(ctx("employee")))[0].items.some((i) => i.href === "/requests/new/comp-off")).toBe(true);
+    expect(askTiles([], undefined).map((t) => t.id)).toEqual(["permission", "wfh", "comp_off"]);
   });
 });

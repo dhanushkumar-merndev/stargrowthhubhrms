@@ -46,5 +46,5 @@ Both apps read the single root `.env.local`.
    `ghcr.io/<owner>/web-hrms-server`. Make the GHCR package public, or add registry credentials in Render.
 2. **Render**: New → Blueprint (`render.yaml`, replace `OWNER`). Set `APP_ORIGIN` and `PROXY_SECRET`.
    Copy the Deploy Hook URL into the GitHub secret `RENDER_DEPLOY_HOOK_URL`.
-3. **Vercel**: import the repo, Root Directory `web`. Env: `API_ORIGIN=https://web-hrms-api.onrender.com` and the same `PROXY_SECRET`.
+3. **Vercel**: import the repo, Root Directory `web`. Env: `API_ORIGIN=https://web-hrms-api.onrender.com` and the same `PROXY_SECRET`. Optional, for speed: `RPC_DATABASE_URL` (the same value as `DATABASE_URL` on Render) answers data calls from Vercel beside the database; without it, or when the database cannot be reached, they go to Render.
 4. **UptimeRobot**: HTTP monitor on `https://web-hrms-api.onrender.com/healthz` every 5 minutes.

@@ -1,7 +1,8 @@
 // Command search (Ctrl/⌘-K) for HR/Admin: every screen the person can open,
-// from the same role-filtered menu as the Actions tab.
+// from the same role-filtered menus as the sidebar and More tools.
 
-import { actionScopes } from "./menu";
+import { moreTools } from "./menu";
+import { navFor } from "./nav";
 import type { Caps } from "./roles";
 
 export interface Command {
@@ -10,9 +11,23 @@ export interface Command {
   group: string;
 }
 
+const MINE = [
+  ["Apply for leave", "/leave?tab=apply"],
+  ["My requests", "/leave?tab=history"],
+  ["Permission", "/leave?ask=permission"],
+  ["Work from home", "/leave?ask=wfh"],
+  ["Daily report", "/work"],
+  ["My profile", "/profile"],
+  ["Company policies", "/policies"],
+  ["Notifications", "/notifications"],
+  ["Settings", "/settings"],
+] as const;
+
 export function commandItems(c: Caps): Command[] {
-  const out: Command[] = [{ label: "Home", href: "/home", group: "Go to" }, { label: "Notifications", href: "/notifications", group: "Go to" }];
-  for (const s of actionScopes(c)) for (const i of s.items) out.push({ label: i.label, href: i.href, group: `${s.label}: ${i.section}` });
+  const { workspace, admin } = navFor(c);
+  const out: Command[] = [...workspace, ...admin].map((l) => ({ label: l.label, href: l.href, group: "Go to" }));
+  for (const [label, href] of MINE) out.push({ label, href, group: "Mine" });
+  for (const s of moreTools(c)) for (const i of s.items) out.push({ label: i.label, href: i.href, group: s.title });
   const seen = new Set<string>();
   return out.filter((x) => (seen.has(x.href) ? false : (seen.add(x.href), true)));
 }

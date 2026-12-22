@@ -31,7 +31,7 @@ import {
 } from "@/lib/tasks";
 import { useRpc } from "@/lib/use-rpc";
 import { Select, useAction } from "../forms";
-import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
+import { Banner, Button, EmptyState, ErrorState, LoadingState, LinkTabs, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -46,6 +46,11 @@ const dayNice = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString
 
 type TaskScope = "mine" | "given" | "team";
 type TaskFilter = "open" | "done" | "all";
+
+const WORK_PAGES = [
+  { href: "/tasks", label: "Tasks" },
+  { href: "/work", label: "Daily report" },
+] as const;
 
 export function TasksHome({ initialScope = "mine", now }: { initialScope?: TaskScope; now?: Date }) {
   const today = useToday(now);
@@ -62,17 +67,18 @@ export function TasksHome({ initialScope = "mine", now }: { initialScope?: TaskS
   return (
     <>
       <PageTitle
-        title="Tasks"
-        back="/action"
+        title="My work"
+        back="/home"
         action={
           <Link href="/tasks/new" className="inline-flex min-h-10 items-center rounded-button bg-primary px-4 font-semibold text-white">
             New task
           </Link>
         }
       />
-      <div className="mx-auto flex max-w-5xl flex-col gap-3 p-page">
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-page pb-page">
+        <LinkTabs label="My work" tabs={WORK_PAGES} current="/tasks" />
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <PillTabs label="Whose tasks" tabs={tabs} value={scope} onChange={setScope} />
+          {tabs.length > 1 ? <PillTabs label="Whose tasks" tabs={tabs} value={scope} onChange={setScope} /> : <span />}
           <PillTabs
             label="Status"
             tabs={[
@@ -361,8 +367,9 @@ export function WorkHome({ now, initialTab = "mine", taskId = "" }: { now?: Date
   const showTeam = !!access.data?.can_view_team;
   return (
     <>
-      <PageTitle title="Daily work report" back="/action" />
-      <div className="mx-auto flex max-w-5xl flex-col gap-3 p-page">
+      <PageTitle title="My work" back="/home" />
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 px-page pb-page">
+        <LinkTabs label="My work" tabs={WORK_PAGES} current="/work" />
         {showTeam && (
           <PillTabs
             label="Whose reports"

@@ -29,6 +29,12 @@ export interface DayRow {
   is_early_departure: boolean;
   early_seconds: number;
   late_excused?: boolean;
+  /** Kind of approved leave on the day. */
+  leave_category?: "paid" | "unpaid" | "medical" | null;
+  /** Approved hours off. */
+  permission?: { from_at: string; to_at: string } | null;
+  /** A half day HR marked. */
+  half_day_mark?: "first" | "second" | null;
 }
 
 export interface Totals {
@@ -53,7 +59,37 @@ export interface Shift extends DayRow {
   blocked_reason: string | null;
 }
 
-export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_late">): { label: string; tone: Tone } {
+export type DayKind = "present" | "late" | "absent" | "holiday" | "paid" | "unpaid" | "medical" | "half" | "permission";
+
+/** The kinds a calendar shows: name and dot. Each is always named in text too. */
+export const DAY_KIND: Record<DayKind, { label: string; dot: string; cell: string }> = {
+  present: { label: "Present", dot: "bg-[#2c8a5a]", cell: "" },
+  late: { label: "Late", dot: "bg-[#e0a31f]", cell: "" },
+  absent: { label: "Absent", dot: "bg-[#d2334b]", cell: "" },
+  holiday: { label: "Holiday", dot: "bg-[#975ebc]", cell: "bg-[#f4ebfa] text-[#6d3a94]" },
+  paid: { label: "Paid leave", dot: "bg-[#3f78bd]", cell: "bg-[#e8f0fa] text-[#295a95]" },
+  unpaid: { label: "Unpaid leave", dot: "bg-[#8a6a55]", cell: "bg-[#f3ebe4] text-[#694b38]" },
+  medical: { label: "Medical leave", dot: "bg-[#15918a]", cell: "bg-[#e2f4f2] text-[#0c6a64]" },
+  half: { label: "Half day", dot: "bg-[#e27a35]", cell: "bg-[#fdeee2] text-[#a34c12]" },
+  permission: { label: "Permission", dot: "bg-[#d6478b]", cell: "bg-[#fce9f2] text-[#a22763]" },
+};
+
+/** What a day is, most important first: time off before attendance. */
+export function dayKinds(r: DayRow): DayKind[] {
+  const out: DayKind[] = [];
+  const cat = r.leave_category ?? "paid";
+  if (r.status === "leave") out.push(cat);
+  else if (r.status === "holiday") out.push("holiday");
+  else if (r.leave_slots === 1 || r.leave_slots === 2) out.push("half");
+  else if (r.half_day_mark) out.push("half");
+  if (r.permission) out.push("permission");
+  if (r.status === "present" || r.status === "in_progress") out.push(r.is_late && !r.late_excused ? "late" : "present");
+  else if (r.status === "absent" || r.status === "needs_correction") out.push("absent");
+  else if (r.status === "not_yet_in") out.push("late");
+  return out;
+}
+
+export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_late" | "leave_category">): { label: string; tone: Tone } {
   const src = r.effective_source;
   switch (r.status) {
     case "upcoming":
@@ -71,7 +107,7 @@ export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_la
     case "absent":
       return { label: "Absent", tone: "error" };
     case "leave":
-      return { label: "Leave", tone: "info" };
+      return { label: r.leave_category ? DAY_KIND[r.leave_category].label : "Leave", tone: "info" };
     case "holiday":
       return { label: "Holiday", tone: "neutral" };
     case "weekly_off":
@@ -171,12 +207,12 @@ export function blockedText(reason: string | null | undefined, shift?: Pick<Shif
       return "You are not assigned to an office. Contact HR.";
     case "not_open_yet":
       return shift?.checkin_opens_at
-        ? `Check-in opens at ${clock(shift.checkin_opens_at, shift.timezone)}.`
-        : "Check-in is not open yet.";
+        ? `Punch-in opens at ${clock(shift.checkin_opens_at, shift.timezone)}.`
+        : "Punch-in is not open yet.";
     case "window_closed":
-      return "The check-in window has closed. Request a correction if you were at work.";
+      return "Punch-in has closed for today. Were you at work? Ask HR to fix it.";
     case "completed":
-      return "You have checked out for today.";
+      return "You have punched out for today.";
     case "needs_correction":
       return "This day needs a correction. Request one from the day's details.";
     default:
@@ -189,9 +225,9 @@ export function correctionErrors(input: { date: string; inTime: string; outTime:
   const e: Record<string, string> = {};
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) e.date = "Choose a date.";
   else if (input.date > today) e.date = "You can only correct past or current days.";
-  if (!/^\d{2}:\d{2}$/.test(input.inTime)) e.inTime = "Enter the check-in time.";
-  if (!/^\d{2}:\d{2}$/.test(input.outTime)) e.outTime = "Enter the check-out time.";
-  if (!e.inTime && !e.outTime && input.outTime === input.inTime) e.outTime = "Check-out must differ from check-in.";
+  if (!/^\d{2}:\d{2}$/.test(input.inTime)) e.inTime = "Enter the time you came in.";
+  if (!/^\d{2}:\d{2}$/.test(input.outTime)) e.outTime = "Enter the time you left.";
+  if (!e.inTime && !e.outTime && input.outTime === input.inTime) e.outTime = "The two times must be different.";
   const reason = input.reason.trim();
   if (reason.length < 5) e.reason = "Tell HR what happened (at least 5 characters).";
   else if (reason.length > 500) e.reason = "Keep it under 500 characters.";

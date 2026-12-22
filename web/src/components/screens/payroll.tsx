@@ -89,12 +89,12 @@ export function SalaryCard({ s, editable, onEdit }: { s: Salary; editable?: bool
 
 export function MySalary() {
   const q = useRpc<Salary>("get_my_salary", {});
-  if (q.error) return <><PageTitle title="Payslips" back="/action" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title="Payslips" back="/action" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title="Payslips" back="/home" /><ErrorState message={msg(q.error, "Could not load your salary.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title="Payslips" back="/home" /><LoadingState /></>;
   const req = q.data.bank_request && PENDING.includes(q.data.bank_request.state) ? q.data.bank_request : null;
   return (
     <>
-      <PageTitle title="Payslips" back="/action" />
+      <PageTitle title="Payslips" back="/home" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page lg:grid lg:grid-cols-[1.35fr_1fr] lg:items-start lg:gap-5">
         {req && (
           <div className="lg:col-span-2">
@@ -685,8 +685,8 @@ export function Documents({ now = new Date(), policiesOnly = false }: { now?: Da
   const [removing, setRemoving] = useState<DocItem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const title = policiesOnly ? "Company policies" : "Documents";
-  if (q.error) return <><PageTitle title={title} back="/action" /><ErrorState message={msg(q.error, "Could not load documents.")} onRetry={() => q.mutate()} /></>;
-  if (!q.data) return <><PageTitle title={title} back="/action" /><LoadingState /></>;
+  if (q.error) return <><PageTitle title={title} back="/home" /><ErrorState message={msg(q.error, "Could not load documents.")} onRetry={() => q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title={title} back="/home" /><LoadingState /></>;
   const d = q.data;
   const done = (text: string) => async () => {
     setAdding(null);
@@ -698,7 +698,7 @@ export function Documents({ now = new Date(), policiesOnly = false }: { now?: Da
   const full = d.count >= d.limit;
   return (
     <>
-      <PageTitle title={title} back="/action" />
+      <PageTitle title={title} back="/home" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
         {notice && <Banner tone="success">{notice}</Banner>}
         <section className="flex flex-col gap-2">

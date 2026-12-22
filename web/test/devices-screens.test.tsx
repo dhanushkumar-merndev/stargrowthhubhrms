@@ -63,7 +63,7 @@ describe("Devices console", () => {
     expect(await screen.findByText("Priya Menon")).toBeInTheDocument();
     expect(screen.getByText("In office: 1")).toBeInTheDocument();
     expect(screen.getByText("Not in yet: 1")).toBeInTheDocument();
-    expect(screen.getByText(/In 9:15 AM · Out —/)).toBeInTheDocument();
+    expect(screen.getByText(/In 9:15 AM/)).toBeInTheDocument();
     expect(screen.getByText("1 repeat scan ignored")).toBeInTheDocument();
     expect(screen.getByText(/Repeat scans within 10 minutes are ignored/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Scans (2)" }));
@@ -78,15 +78,15 @@ describe("Devices console", () => {
   it("Today: fixing a check-out validates, saves and reports", async () => {
     const calls = mockFetch({ ...base(), "/rpc/correct_attendance_day": () => ok({}) });
     wrap(<DevicesConsole />);
-    await userEvent.click(await screen.findByRole("button", { name: "Fix check-out" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Fix punch-out" }));
     const dialog = screen.getByRole("dialog");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save check-out" }));
-    expect(within(dialog).getByText("Enter the check-out time (HH:MM).")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save punch-out" }));
+    expect(within(dialog).getByText("Enter the punch-out time (HH:MM).")).toBeInTheDocument();
     expect(calls.some((c) => c.path === "/rpc/correct_attendance_day")).toBe(false);
-    await userEvent.type(within(dialog).getByLabelText("Actual check-out time"), "18:30");
+    await userEvent.type(within(dialog).getByLabelText("Actual punch-out time"), "18:30");
     await userEvent.type(within(dialog).getByLabelText("Reason"), "Forgot to scan out");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save check-out" }));
-    expect(await screen.findByText("Check-out for Priya Menon set to 18:30.")).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save punch-out" }));
+    expect(await screen.findByText("Punch-out for Priya Menon set to 18:30.")).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/rpc/correct_attendance_day")!.body).toEqual({
       p_employee_id: "e7", p_date: "2026-11-14", p_out_time: "18:30", p_reason: "Forgot to scan out",
     });
@@ -95,11 +95,11 @@ describe("Devices console", () => {
   it("Today: server refusals stay in the dialog", async () => {
     mockFetch({ ...base(), "/rpc/correct_attendance_day": () => fail(422, "VALIDATION_FAILED", "The check-out must be after the check-in.") });
     wrap(<DevicesConsole />);
-    await userEvent.click(await screen.findByRole("button", { name: "Fix check-out" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Fix punch-out" }));
     const dialog = screen.getByRole("dialog");
-    await userEvent.type(within(dialog).getByLabelText("Actual check-out time"), "08:00");
+    await userEvent.type(within(dialog).getByLabelText("Actual punch-out time"), "08:00");
     await userEvent.type(within(dialog).getByLabelText("Reason"), "Typo");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Save check-out" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save punch-out" }));
     expect(await within(dialog).findByText("The check-out must be after the check-in.")).toBeInTheDocument();
   });
 

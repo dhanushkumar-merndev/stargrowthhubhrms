@@ -92,6 +92,9 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
             <div className="flex flex-col gap-4">
             <TotalsCard totals={q.data.totals} inProgress={all.filter((r) => r.status === "in_progress").length} needsCorrection={all.filter((r) => r.status === "needs_correction").length} />
             <div className="flex flex-wrap gap-2">
+              <Link href="/corrections/new" className="press inline-flex min-h-12 items-center rounded-button bg-primary px-5 text-[15px] font-semibold text-white">
+                Fix a punch
+              </Link>
               <button
                 type="button"
                 disabled={past.length === 0}
@@ -142,13 +145,6 @@ export function Attendance({ now = new Date(), filter: initialFilter = null }: {
           </div>
         )}
       </div>
-      <Link
-        href="/corrections/new"
-        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-4 z-20 inline-flex h-14 items-center gap-3 rounded-2xl bg-primary px-4 text-[15px] font-semibold text-white shadow-lift md:bottom-6"
-      >
-        <Art name="edit_calendar" size={22} className="text-white" />
-        Fix a punch
-      </Link>
     </>
   );
 }
@@ -203,7 +199,7 @@ function TotalsCard({ totals, inProgress, needsCorrection }: { totals: Totals; i
         {needsCorrection > 0
           ? "Days to fix are left out of the totals until you send a correction."
           : inProgress > 0
-            ? "Today is added to the totals when you check out."
+            ? "Today is added to the totals when you punch out."
             : "Extra time is shown for information. It is not overtime pay."}
       </p>
     </section>
@@ -226,7 +222,7 @@ export function dayDetail(r: DayRow & { outside_reason?: string | null }): strin
   const mode = r.effective_source ? MODE[r.effective_source] : undefined;
   const source = r.effective_source === "manual" ? " · manual" : r.effective_source === "mixed" ? " · corrected" : "";
   const parts: string[] = [];
-  if (mode) parts.push(`${mode}${!r.outside_reason || r.outside_reason === mode ? "" : ` · ${r.outside_reason}`} · no check-in needed`);
+  if (mode) parts.push(`${mode}${!r.outside_reason || r.outside_reason === mode ? "" : ` · ${r.outside_reason}`} · no punch needed`);
   else if (r.effective_in_at) parts.push(`${clock(r.effective_in_at, tz)} – ${r.effective_out_at ? clock(r.effective_out_at, tz) : "now"}${source}`);
   else if (r.is_required && r.start_at) parts.push(`Shift ${clock(r.start_at, tz)} – ${clock(r.end_at, tz)}`);
   const leave = leaveSlotLabel(r.leave_slots);
@@ -279,7 +275,7 @@ function DayRowItem({ r, today }: { r: DayRow; today: string }) {
 export function fixLink(r: Pick<DayRow, "status" | "shift_date" | "effective_in_at" | "effective_out_at">): { href: string; label: string } | null {
   if (r.status !== "needs_correction") return null;
   const label = new Date(`${r.shift_date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-  if (r.effective_in_at && !r.effective_out_at) return { href: `/corrections/new?date=${r.shift_date}&fix=out`, label: `Fix check-out for ${label}` };
+  if (r.effective_in_at && !r.effective_out_at) return { href: `/corrections/new?date=${r.shift_date}&fix=out`, label: `Fix punch-out for ${label}` };
   return { href: `/corrections/new?date=${r.shift_date}`, label: `Request a correction for ${label}` };
 }
 

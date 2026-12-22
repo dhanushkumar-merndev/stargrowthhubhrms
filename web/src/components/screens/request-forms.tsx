@@ -1,7 +1,8 @@
 "use client";
 
 // correction_screen.dart and attendance_request_screen.dart: a correction for
-// a day, a late-arrival excuse, and work from home.
+// a day, a late-arrival excuse, work from home, comp-off and permission (a few
+// hours off). With `editId` each opens filled in and saves over that request.
 
 import Link from "next/link";
 import { useRef, useState } from "react";
@@ -10,7 +11,8 @@ import { localHm } from "@/lib/archive";
 import { useRpc } from "@/lib/use-rpc";
 import { ApiError, newOperationId, rpc } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { Banner, Button, PageTitle, SectionCard, TextField } from "../ui";
+import { type RequestDetail, currentPayload, payloadText } from "@/lib/requests";
+import { Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard, TextField } from "../ui";
 
 /** Same operation id across retries after a network error (idempotent save),
  * a new one once the server has answered. */
@@ -24,6 +26,26 @@ function useOperation() {
   };
 }
 
+/** The request being changed, once it has loaded. */
+interface Editing {
+  id: string;
+  version: number;
+  text: (key: string) => string;
+}
+
+/** Loads the request to change, then draws the form with its values. */
+function WithRequest({ editId, title, children }: { editId?: string; title: string; children: (edit?: Editing) => React.ReactNode }) {
+  const q = useRpc<RequestDetail>(editId ? "get_my_request" : null, { p_request_id: editId });
+  if (!editId) return <>{children()}</>;
+  const back = `/requests/${editId}`;
+  if (q.error) return <><PageTitle title={title} back={back} /><ErrorState message={q.error.message || "Could not load this request."} onRetry={() => void q.mutate()} /></>;
+  if (!q.data) return <><PageTitle title={title} back={back} /><LoadingState /></>;
+  const p = currentPayload(q.data);
+  return <>{children({ id: editId, version: q.data.version, text: (k) => payloadText(p, k) ?? "" })}</>;
+}
+
+const hm = (iso: string, tz: string) => (iso ? localHm(iso, tz) : "");
+
 function Done({ title, body, date }: { title: string; body: string; date?: string }) {
   return (
     <SectionCard className="bg-success-soft">
@@ -32,7 +54,7 @@ function Done({ title, body, date }: { title: string; body: string; date?: strin
         <p className="mt-1 text-body-md text-text">{body}</p>
       </div>
       <div className="mt-3 flex gap-4">
-        <Link href="/requests" className="inline-flex min-h-12 items-center font-semibold text-primary">
+        <Link href="/leave?tab=history" className="inline-flex min-h-12 items-center font-semibold text-primary">
           My requests
         </Link>
         {date && (
@@ -70,20 +92,28 @@ function ReasonField({ value, onChange, error }: { value: string; onChange: (v: 
   );
 }
 
-export function CorrectionForm({ initialDate, fix, now = new Date() }: { initialDate?: string; fix?: "out"; now?: Date }) {
+export function CorrectionForm({ editId, ...rest }: { initialDate?: string; fix?: "out"; now?: Date; editId?: string }) {
+  return (
+    <WithRequest editId={editId} title="Fix a punch">
+      {(edit) => <Correction {...rest} edit={edit} />}
+    </WithRequest>
+  );
+}
+
+function Correction({ initialDate, fix, now = new Date(), edit }: { initialDate?: string; fix?: "out"; now?: Date; edit?: Editing }) {
   const { context } = useSession();
   const tz = context?.org.timezone ?? "Asia/Kolkata";
   const today = todayIn(tz, now);
-  const [date, setDate] = useState(initialDate ?? today);
+  const [date, setDate] = useState(edit?.text("shift_date") || (initialDate ?? today));
   // Forgot to check out: start from the recorded check-in so only the
   // leaving time has to be typed.
   const day = useRpc<{ rows: DayRow[] }>(fix === "out" && initialDate ? "list_my_attendance" : null, { p_from: initialDate, p_to: initialDate });
   const recorded = day.data?.rows.find((r) => r.shift_date === initialDate && r.effective_in_at);
   const prefill = date === initialDate && recorded ? localHm(recorded.effective_in_at, recorded.timezone || tz) : "";
-  const [typedIn, setIn] = useState<string | null>(null);
+  const [typedIn, setIn] = useState<string | null>(edit ? hm(edit.text("proposed_in_at"), tz) : null);
   const inTime = typedIn ?? prefill;
-  const [outTime, setOut] = useState("");
-  const [reason, setReason] = useState("");
+  const [outTime, setOut] = useState(edit ? hm(edit.text("proposed_out_at"), tz) : "");
+  const [reason, setReason] = useState(edit?.text("reason") ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -100,13 +130,13 @@ export function CorrectionForm({ initialDate, fix, now = new Date() }: { initial
     setBusy(true);
     try {
       await rpc("save_correction_request", {
-        p_request_id: null,
+        p_request_id: edit?.id ?? null,
         p_shift_date: date,
         p_proposed_in_at: inAt,
         p_proposed_out_at: outAt,
         p_reason: reason.trim(),
         p_submit: true,
-        p_expected_version: null,
+        p_expected_version: edit?.version ?? null,
         p_operation_key: op.get(),
       });
       op.settle();
@@ -125,19 +155,19 @@ export function CorrectionForm({ initialDate, fix, now = new Date() }: { initial
   const overnight = inTime && outTime && outTime < inTime;
   return (
     <>
-      <PageTitle title="Request a correction" back={initialDate ? `/attendance/${initialDate}` : "/attendance"} />
+      <PageTitle title="Fix a punch" back={edit ? `/requests/${edit.id}` : initialDate ? `/attendance/${initialDate}` : "/attendance"} />
       <div className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
         {done ? (
           <Done title="Correction sent" body={`HR will review your times for ${dayLabel(date)}.`} date={date} />
         ) : (
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             {error && <Banner>{error}</Banner>}
-            {fix === "out" && <Banner tone="info">{prefill ? `You checked in at ${prefill}. Enter the time you actually left.` : "Enter the times you checked in and actually left."}</Banner>}
+            {fix === "out" && <Banner tone="info">{prefill ? `You punched in at ${prefill}. Enter the time you left.` : "Enter the times you came and left."}</Banner>}
             <TextField label="Date" type="date" value={date} max={today} onChange={(e) => setDate(e.target.value)} error={errors.date} />
             <div className="grid grid-cols-2 gap-3">
-              <TextField label="Checked in at" type="time" value={inTime} onChange={(e) => setIn(e.target.value)} error={errors.inTime} />
+              <TextField label="Came in at" type="time" value={inTime} onChange={(e) => setIn(e.target.value)} error={errors.inTime} />
               <TextField
-                label="Checked out at"
+                label="Left at"
                 type="time"
                 value={outTime}
                 onChange={(e) => setOut(e.target.value)}
@@ -165,14 +195,25 @@ function mapFields(f: Record<string, string>): Record<string, string> {
   return out;
 }
 
-export function AttendanceRequestForm({ kind, initialDate, now = new Date(), embedded = false }: { kind: "wfh" | "late_excuse" | "comp_off"; initialDate?: string; now?: Date; embedded?: boolean }) {
+type Kind = "wfh" | "late_excuse" | "comp_off";
+const TITLE: Record<Kind, string> = { wfh: "Work from home", comp_off: "Comp-off", late_excuse: "Explain late arrival" };
+
+export function AttendanceRequestForm({ editId, ...rest }: { kind: Kind; initialDate?: string; now?: Date; embedded?: boolean; editId?: string }) {
+  return (
+    <WithRequest editId={editId} title={TITLE[rest.kind]}>
+      {(edit) => <AttendanceRequest {...rest} edit={edit} />}
+    </WithRequest>
+  );
+}
+
+function AttendanceRequest({ kind, initialDate, now = new Date(), embedded = false, edit }: { kind: Kind; initialDate?: string; now?: Date; embedded?: boolean; edit?: Editing }) {
   const { context } = useSession();
   const tz = context?.org.timezone ?? "Asia/Kolkata";
   const today = todayIn(tz, now);
   const wfh = kind === "wfh";
-  const [from, setFrom] = useState(initialDate ?? today);
-  const [to, setTo] = useState(initialDate ?? today);
-  const [reason, setReason] = useState("");
+  const [from, setFrom] = useState(edit?.text(wfh ? "start_date" : "shift_date") || (initialDate ?? today));
+  const [to, setTo] = useState(edit?.text("end_date") || (initialDate ?? today));
+  const [reason, setReason] = useState(edit?.text("reason") ?? "");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -194,12 +235,12 @@ export function AttendanceRequestForm({ kind, initialDate, now = new Date(), emb
     try {
       await rpc("save_attendance_request", {
         p_kind: kind,
-        p_request_id: null,
+        p_request_id: edit?.id ?? null,
         p_start_date: from,
         p_end_date: wfh ? to : null,
         p_reason: reason.trim(),
         p_submit: true,
-        p_expected_version: null,
+        p_expected_version: edit?.version ?? null,
         p_operation_key: op.get(),
       });
       op.settle();
@@ -215,10 +256,9 @@ export function AttendanceRequestForm({ kind, initialDate, now = new Date(), emb
     }
   };
 
-  const title = wfh ? "Work from home" : kind === "comp_off" ? "Request comp-off" : "Explain late arrival";
   return (
     <>
-      {!embedded && <PageTitle title={title} back={initialDate ? `/attendance/${initialDate}` : "/action"} />}
+      {!embedded && <PageTitle title={TITLE[kind]} back={edit ? `/requests/${edit.id}` : initialDate ? `/attendance/${initialDate}` : "/leave"} />}
       <div className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
         {done ? (
           <Done title="Request sent" body={kind === "comp_off" ? "Once HR approves it, the comp-off is added to your leave balance." : "HR will review it and you will be notified."} date={wfh ? undefined : from} />
@@ -226,17 +266,105 @@ export function AttendanceRequestForm({ kind, initialDate, now = new Date(), emb
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             {error && <Banner>{error}</Banner>}
             {kind === "comp_off" && (
-              <Banner tone="info">Worked on a holiday or day off? Ask within 30 days. 6 hours or more earns a full day of leave, 3 hours or more earns half a day.</Banner>
+              <Banner tone="info">Worked on a holiday? Ask within 30 days. 6 hours gives a full day off, 3 hours gives half a day.</Banner>
             )}
             {wfh ? (
               <div className="grid grid-cols-2 gap-3">
-                <TextField label="From" type="date" value={from} onChange={(e) => setFrom(e.target.value)} error={errors.date} />
+                <TextField label="From" type="date" value={from} onChange={(e) => (setFrom(e.target.value), to < e.target.value && setTo(e.target.value))} error={errors.date} />
                 <TextField label="To" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} error={errors.endDate} />
               </div>
             ) : (
               <TextField label="Date" type="date" value={from} max={today} onChange={(e) => setFrom(e.target.value)} error={errors.date} />
             )}
             <ReasonField value={reason} onChange={setReason} error={errors.reason} />
+            <Button type="submit" busy={busy}>
+              Send to HR
+            </Button>
+          </form>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** Client checks for a permission; the server checks them again against the shift. */
+export function permissionErrors(f: { date: string; from: string; to: string; reason: string }): Record<string, string> {
+  const e: Record<string, string> = {};
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) e.date = "Choose a date.";
+  if (!/^\d{2}:\d{2}$/.test(f.from)) e.from_time = "Choose the start time.";
+  if (!/^\d{2}:\d{2}$/.test(f.to)) e.to_time = "Choose the end time.";
+  if (f.reason.trim().length < 3) e.reason = "Tell HR why.";
+  return e;
+}
+
+/** A few hours off inside a working day: come late, go early or step out. */
+export function PermissionForm({ editId, ...rest }: { initialDate?: string; now?: Date; embedded?: boolean; editId?: string }) {
+  return (
+    <WithRequest editId={editId} title="Permission">
+      {(edit) => <Permission {...rest} edit={edit} />}
+    </WithRequest>
+  );
+}
+
+function Permission({ initialDate, now = new Date(), embedded = false, edit }: { initialDate?: string; now?: Date; embedded?: boolean; edit?: Editing }) {
+  const { context } = useSession();
+  const tz = context?.org.timezone ?? "Asia/Kolkata";
+  const [f, setF] = useState({
+    date: edit?.text("shift_date") || (initialDate ?? todayIn(tz, now)),
+    from: hm(edit?.text("from_at") ?? "", tz),
+    to: hm(edit?.text("to_at") ?? "", tz),
+    reason: edit?.text("reason") ?? "",
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const op = useOperation();
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = permissionErrors(f);
+    setErrors(v);
+    setError(null);
+    if (Object.keys(v).length) return;
+    setBusy(true);
+    try {
+      await rpc("save_permission_request", {
+        p_request_id: edit?.id ?? null,
+        p_date: f.date,
+        p_from_time: f.from,
+        p_to_time: f.to,
+        p_reason: f.reason.trim(),
+        p_expected_version: edit?.version ?? null,
+        p_operation_key: op.get(),
+      });
+      op.settle();
+      setDone(true);
+    } catch (x) {
+      op.settle(x);
+      if (x instanceof ApiError) {
+        setErrors(x.fieldErrors);
+        setError(x.message);
+      } else setError("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {!embedded && <PageTitle title="Permission" back={edit ? `/requests/${edit.id}` : "/leave"} />}
+      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-2xl">
+        {done ? (
+          <Done title="Request sent" body="You will be told when HR approves it." />
+        ) : (
+          <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+            {error && <Banner>{error}</Banner>}
+            <p className="text-body-md text-text-secondary">Come late, go early or step out. Up to 4 hours in a day.</p>
+            <TextField label="Date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} error={errors.date} />
+            <div className="grid grid-cols-2 gap-3">
+              <TextField label="From" type="time" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} error={errors.from_time} />
+              <TextField label="To" type="time" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} error={errors.to_time} />
+            </div>
+            <ReasonField value={f.reason} onChange={(reason) => setF({ ...f, reason })} error={errors.reason} />
             <Button type="submit" busy={busy}>
               Send to HR
             </Button>

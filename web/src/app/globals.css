@@ -160,6 +160,9 @@ body {
 /* A screen shown inside a tab is already inset by the page around it. */
 .page [role="tabpanel"] .p-page,
 .page [role="tabpanel"] .px-page { padding-inline: 0; }
+/* …unless it sits in a card of its own. */
+.page [role="tabpanel"] .panel .p-page,
+.page [role="tabpanel"] .panel .px-page { padding-inline: 20px; }
 
 @media (hover: hover) and (pointer: fine) {
   a.lift:hover,

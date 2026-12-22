@@ -1,50 +1,46 @@
 import { describe, expect, it } from "vitest";
 import { commandItems } from "@/lib/command";
-import { actionScopes, sectionsOf } from "@/lib/menu";
+import { moreTools } from "@/lib/menu";
+import { navFor } from "@/lib/nav";
 import { caps, roleLabel } from "@/lib/roles";
 import { ctx } from "./helpers";
 
 type Role = "employee" | "hr" | "admin";
-const scopes = (role: Role) => actionScopes(caps(ctx(role)));
-const labels = (role: Role) => scopes(role).flatMap((s) => s.items.map((i) => i.label));
-const hrefs = (role: Role) => scopes(role).flatMap((s) => s.items.map((i) => i.href));
+const ROLES = ["employee", "hr", "admin"] as const;
+const tools = (role: Role) => moreTools(caps(ctx(role))).flatMap((s) => s.items);
+const labels = (role: Role) => tools(role).map((i) => i.label);
+const side = (role: Role) => {
+  const { workspace, admin } = navFor(caps(ctx(role)));
+  return [...workspace, ...admin];
+};
 
-describe("three-role RBAC in the one menu (Actions)", () => {
-  it("employees see only their own group, with every self-service screen that Explore used to hold", () => {
-    expect(scopes("employee").map((s) => s.scope)).toEqual(["user"]);
-    for (const x of ["/attendance/today", "/attendance", "/leave?tab=apply", "/leave", "/leave?tab=holidays", "/salary", "/requests", "/profile", "/documents", "/policies", "/settings"])
-      expect(hrefs("employee")).toContain(x);
-    expect(labels("employee")).not.toContain("Payroll uploads");
-    expect(labels("employee")).not.toContain("People");
+describe("three-role RBAC in the menus", () => {
+  it("employees get the eight everyday pages and no tools", () => {
+    expect(side("employee").map((l) => l.label)).toEqual(["Home", "Punch in / out", "My attendance", "Leave & requests", "Calendar", "Payslips", "My work", "Documents"]);
+    expect(tools("employee")).toEqual([]);
   });
-  it("My Workmates is gone and salary and payslips are one entry", () => {
-    for (const r of ["employee", "hr", "admin"] as const) {
-      expect(hrefs(r)).not.toContain("/people");
-      expect(hrefs(r)).not.toContain("/payslips");
+  it("no page is offered twice: not in the sidebar, not in More tools", () => {
+    for (const r of ROLES) {
+      const all = [...side(r).map((l) => l.href), ...tools(r).map((t) => t.href)];
+      expect(new Set(all).size).toBe(all.length);
+      expect(all.every((h) => h.startsWith("/") && !h.startsWith("//"))).toBe(true);
+      const names = [...side(r).map((l) => l.label), ...labels(r)];
+      expect(new Set(names).size).toBe(names.length);
     }
-    expect(labels("employee")).toContain("My salary & payslips");
   });
-  it("HR gets approvals, team, people and holidays, but not Admin-only setup", () => {
-    expect(scopes("hr").map((s) => s.scope)).toEqual(["user", "hr"]);
-    const l = labels("hr");
-    for (const x of ["Approvals", "Mark a half day", "Payroll uploads", "People", "Import from Excel", "Teams", "Shifts", "Roles", "Attendance machines", "Holidays & Saturdays off", "Workspace", "Who's in"]) expect(l).toContain(x);
-    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Leave types", "Audit history"]) expect(l).not.toContain(x);
+  it("HR gets approvals, people, payroll and machines, but not Admin-only setup", () => {
+    expect(side("hr").map((l) => l.label)).toEqual(expect.arrayContaining(["Approvals", "People", "Payroll", "Machines", "More tools"]));
+    for (const x of ["Import from Excel", "Teams", "Shifts", "Roles", "Holidays", "Who's in", "Work reports", "Give a task"]) expect(labels("hr")).toContain(x);
+    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Leave types", "Activity log"]) expect(labels("hr")).not.toContain(x);
   });
   it("Admin sees everything", () => {
-    expect(scopes("admin").map((s) => s.scope)).toEqual(["user", "hr", "admin"]);
-    const l = labels("admin");
-    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Audit history", "Roles", "Leave types"]) expect(l).toContain(x);
+    for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Activity log", "Roles", "Leave types"]) expect(labels("admin")).toContain(x);
+    expect(tools("admin").find((t) => t.label === "Leave types")?.href).toBe("/admin/leave-policies?tab=types");
   });
-  it("Admin can open leave type management directly", () => {
-    expect(scopes("admin").find((s) => s.scope === "admin")?.items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ label: "Leave types", href: "/admin/leave-policies?tab=types" })]),
-    );
-    expect(labels("employee")).not.toContain("Leave types");
-    expect(labels("hr")).not.toContain("Leave types");
-  });
-  it("HR with the scoped audit permission sees audit history", () => {
-    expect(caps(ctx("hr", { permissions: ["audit.scoped"] })).canAudit).toBe(true);
-    expect(actionScopes(caps(ctx("hr", { permissions: ["audit.scoped"] }))).flatMap((s) => s.items.map((i) => i.label))).toContain("Audit history");
+  it("HR with the scoped audit permission sees the activity log", () => {
+    const c = caps(ctx("hr", { permissions: ["audit.scoped"] }));
+    expect(c.canAudit).toBe(true);
+    expect(moreTools(c).flatMap((s) => s.items.map((i) => i.label))).toContain("Activity log");
   });
   it("Manager is only a label: it grants nothing", () => {
     const c = caps(ctx("employee", { employee: { ...ctx("employee").employee, position_label: "manager" } }));
@@ -56,24 +52,12 @@ describe("three-role RBAC in the one menu (Actions)", () => {
     expect(caps(ctx("superuser" as "admin")).isAdmin).toBe(false);
     expect(roleLabel("weird")).toBe("Employee");
   });
-  it("menu links are unique per group and all internal", () => {
-    for (const r of ["employee", "hr", "admin"] as const) {
-      for (const s of scopes(r)) {
-        const all = s.items.map((i) => i.href);
-        expect(new Set(all).size).toBe(all.length);
-        expect(all.every((h) => h.startsWith("/") && !h.startsWith("//"))).toBe(true);
-      }
+  it("Ctrl-K search covers the same screens and the personal pages behind them", () => {
+    for (const r of ROLES) {
+      const found = commandItems(caps(ctx(r))).map((i) => i.href);
+      for (const x of [...side(r), ...tools(r)]) expect(found).toContain(x.href);
+      for (const x of ["/profile", "/settings", "/work", "/leave?ask=permission"]) expect(found).toContain(x);
+      expect(new Set(found).size).toBe(found.length);
     }
-  });
-  it("every row sits under a section heading, sections keep the order they first appear", () => {
-    const user = scopes("employee")[0];
-    expect(user.sections.map((s) => s.title)).toEqual(["Attendance", "Leave & holidays", "Salary", "Requests & work", "Me & company"]);
-    expect(user.sections.flatMap((s) => s.items)).toEqual(user.items);
-    expect(sectionsOf([])).toEqual([]);
-  });
-  it("Ctrl-K search covers the same screens", () => {
-    const items = commandItems(caps(ctx("hr")));
-    expect(items.find((i) => i.href === "/approvals")?.group).toBe("HR: Approvals");
-    expect(new Set(items.map((i) => i.href)).size).toBe(items.length);
   });
 });

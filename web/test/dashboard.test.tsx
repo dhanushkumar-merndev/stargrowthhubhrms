@@ -6,7 +6,7 @@ import { Gate } from "@/components/gate";
 import { Home } from "@/components/screens/home";
 import { bareFrame } from "@/components/shell";
 import { type Dashboard, hoursLabel, pct } from "@/lib/dashboard";
-import { activeHref, navFor, quickFor } from "@/lib/nav";
+import { activeHref, navFor, placeName, quickFor } from "@/lib/nav";
 import { dropPrefetched, prefetchHome, takePrefetched } from "@/lib/prefetch";
 import { caps } from "@/lib/roles";
 import { SessionProvider } from "@/lib/session";
@@ -79,15 +79,23 @@ describe("dashboard helpers", () => {
     expect(admin("employee")).toEqual([]);
     expect(admin("hr")).toEqual(expect.arrayContaining(["/employees", "/approvals", "/devices"]));
     expect(admin("admin")).toEqual(expect.arrayContaining(["/employees", "/approvals", "/devices"]));
-    expect(quickFor(caps(ctx("employee"))).map((l) => l.href)).toEqual(["/home", "/attendance", "/requests", "/action"]);
-    expect(quickFor(caps(ctx("hr"))).map((l) => l.href)).toEqual(["/home", "/attendance", "/approvals", "/action"]);
+    expect(quickFor(caps(ctx("employee"))).map((l) => l.href)).toEqual(["/home", "/attendance", "/leave"]);
+    expect(quickFor(caps(ctx("hr"))).map((l) => l.href)).toEqual(["/home", "/attendance", "/approvals"]);
   });
   it("marks the closest link as current", () => {
     const { workspace } = navFor(caps(ctx("employee")));
     expect(activeHref("/attendance/today", workspace)).toBe("/attendance/today");
     expect(activeHref("/attendance/2026-11-13", workspace)).toBe("/attendance");
-    expect(activeHref("/requests/abc", workspace)).toBe("/requests");
+    expect(activeHref("/requests/abc", workspace)).toBe("/leave");
+    expect(activeHref("/corrections/new", workspace)).toBe("/attendance");
+    expect(activeHref("/attendance/outdoor/new", workspace)).toBe("/attendance/today");
+    expect(activeHref("/work", workspace)).toBe("/tasks");
     expect(activeHref("/requestsx", workspace)).toBeNull();
+    const all = Object.values(navFor(caps(ctx("admin")))).flat();
+    expect(activeHref("/attendance/outdoor", all)).toBe("/approvals");
+    expect(activeHref("/payroll/p1", all)).toBe("/payroll/uploads");
+    expect(placeName("/admin/teams", all)).toBe("More tools");
+    expect(placeName("/settings", workspace)).toBe("Settings");
   });
   it("print and password pages stay full-bleed", () => {
     expect(bareFrame("/attendance/print")).toBe(true);
@@ -97,7 +105,7 @@ describe("dashboard helpers", () => {
 });
 
 describe("Home dashboard", () => {
-  it("an employee sees their day, month, week and work", async () => {
+  it("an employee sees their day, month and what is due", async () => {
     mockFetch({
       "/rpc/get_session_context": () => ok(ctx("employee")),
       "/rpc/get_dashboard": () => ok(dash()),
@@ -108,20 +116,28 @@ describe("Home dashboard", () => {
     const month = screen.getByRole("region", { name: "This month" });
     expect(within(month).getByText("12")).toBeInTheDocument(); // 10 machine + 2 outdoor
     expect(within(month).getByText("80 h")).toBeInTheDocument();
-    expect(screen.getByText("Not written")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Hours worked on each of the last 7 days" })).toBeInTheDocument();
-    expect(screen.getAllByText(/no punch$/, { selector: "li" })).toHaveLength(3);
+    expect(screen.getByRole("link", { name: /1 task is overdue/ })).toHaveAttribute("href", "/tasks");
     expect(screen.queryByText("My team today")).not.toBeInTheDocument();
     expect(screen.queryByText("Team today")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Dashboard view" })).not.toBeInTheDocument();
-    const quick = screen.getByRole("navigation", { name: "Quick actions" });
-    expect(hrefs(quick)).toEqual(["/leave?tab=apply", "/requests", "/salary", "/work"]);
+    // The menu's links are not repeated on the page.
+    expect(screen.queryByRole("navigation", { name: "Quick actions" })).not.toBeInTheDocument();
     // The status dot is never the only signal: the calendar and panels are named.
     expect(screen.getByRole("region", { name: "Attendance" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "My requests" })).toBeInTheDocument();
   });
 
-  it("a team leader sees their team; HR sees everyone and what waits", async () => {
+  it("a team leader sees their own team", async () => {
+    mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("employee")),
+      "/rpc/get_dashboard": () => ok(dash({ team: { ...people, total: 5, punched_in: 3, outdoor: 0, on_leave: 0, reports: 2, open_tasks: 4, overdue_tasks: 2 } })),
+    });
+    wrap(<Home now={new Date("2026-11-16T05:30:00Z")} />);
+    expect(await screen.findByText("My team today")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "In 3, Outdoor 0, On leave 0, Not in 2" })).toBeInTheDocument();
+  });
+
+  it("HR sees everyone and what waits", async () => {
     const person = (id: string, name: string, status: string, first_in_at: string | null = null) => ({ employee: { id, code: id.toUpperCase(), name }, pins: [], status, first_in_at, out_at: null });
     const calls = mockFetch({
       "/rpc/get_session_context": () => ok(ctx("hr")),
@@ -159,16 +175,10 @@ describe("Home dashboard", () => {
     expect(within(team).getByText(/No matches/)).toBeInTheDocument();
     await userEvent.click(within(team).getByRole("button", { name: "Show everyone" }));
     expect(within(team).getAllByRole("listitem")).toHaveLength(4);
-    expect(screen.getByText("80% present")).toBeInTheDocument(); // (14 + 2) / 20
     const waiting = screen.getByRole("region", { name: "Awaiting approval" });
     expect(await within(waiting).findByRole("link", { name: /Ravi Kumar/ })).toHaveAttribute("href", "/approvals/r1");
     expect(within(waiting).getByRole("link", { name: /Meera Shah/ })).toHaveAttribute("href", "/attendance/outdoor");
-    expect(screen.getByRole("img", { name: "In 3, Outdoor 0, On leave 0, Not in 2" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Requests to review\s*3/ })).toHaveAttribute("href", "/approvals");
-    expect(screen.getByRole("link", { name: /Punch fix requests\s*2/ })).toHaveAttribute("href", "/attendance/fixes");
-    expect(screen.getByText("My team today")).toBeInTheDocument();
-    expect(screen.getByText("2/5")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Share of people present on each of the last 7 days" })).toBeInTheDocument();
+    expect(screen.queryByText("My team today")).not.toBeInTheDocument(); // HR already sees everyone
     // Their own day is one tap away, and asks for nothing about the team.
     expect(calls.some((x) => x.path === "/rpc/list_my_requests")).toBe(false);
     await userEvent.click(screen.getByRole("button", { name: "My day" }));
@@ -204,10 +214,10 @@ describe("Home dashboard", () => {
     });
     wrap(<Home now={new Date("2026-11-16T05:30:00Z")} />);
     const today = await screen.findByRole("region", { name: "Today" });
-    expect(await within(today).findByRole("link", { name: "Check in" })).toHaveAttribute("href", "/punch");
+    expect(await within(today).findByRole("link", { name: "Punch in" })).toHaveAttribute("href", "/punch");
     expect(screen.getByText("Monday, 16 November 2026")).toBeInTheDocument();
     expect(within(today).getByText("Office shift · 10:00 am – 7:00 pm")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /2 days need a punch correction/ })).toHaveAttribute("href", "/attendance?filter=needs_correction");
+    expect(screen.getByRole("link", { name: /2 days need a punch fix/ })).toHaveAttribute("href", "/attendance?filter=needs_correction");
     expect(screen.getByRole("link", { name: /1 request needs an approver assigned/ })).toHaveAttribute("href", "/approvals?scope=unassigned");
     const who = screen.getByRole("region", { name: "Team today" });
     expect(within(who).getByRole("link", { name: "Team hours" })).toHaveAttribute("href", "/reports/hours");
@@ -225,8 +235,8 @@ describe("sidebar", () => {
     wrap(<Gate>tasks page</Gate>);
     expect(await screen.findByText("tasks page")).toBeInTheDocument();
     const nav = screen.getByRole("navigation", { name: "Sidebar" });
-    expect(within(nav).getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/home");
-    expect(within(nav).getByRole("link", { name: "Tasks" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("href", "/home");
+    expect(within(nav).getByRole("link", { name: "My work" })).toHaveAttribute("aria-current", "page");
     expect(within(within(nav).getByRole("list", { name: "Administration" })).getByRole("link", { name: "Approvals" })).toHaveAttribute("href", "/approvals");
   });
   it("employees get no Administration section", async () => {
@@ -256,7 +266,7 @@ describe("sidebar", () => {
   });
 });
 
-const WORKSPACE = ["/home", "/attendance/today", "/attendance", "/requests", "/leave", "/salary", "/holidays", "/tasks", "/work"];
+const WORKSPACE = ["/home", "/attendance/today", "/attendance", "/leave", "/holidays", "/salary", "/tasks", "/documents"];
 
 // Flush the old deferred usage read too, so these tests catch a reorder that
 // happens just after the initial render rather than passing on the first frame.
@@ -267,14 +277,14 @@ describe("menu positions", () => {
   it.each(["employee", "hr", "admin"] as const)("keeps sidebar links fixed for %s across page changes and reloads", async (role) => {
     window.localStorage.setItem("hrms.usage.v1", JSON.stringify({ "/holidays": 40, "/devices": 30, "/requests": 20 }));
     mockFetch({ "/rpc/get_session_context": () => ok(ctx(role)) });
-    const expected = role === "employee" ? [...WORKSPACE, "/action"] : WORKSPACE;
+    const expected = WORKSPACE;
     const sidebarLinks = () => within(screen.getByRole("navigation", { name: "Sidebar" })).getByRole("list", { name: "My workspace" });
     const view = wrap(<Gate>current page</Gate>);
     await screen.findByText("current page");
     await settled();
     expect(hrefs(sidebarLinks())).toEqual(expected);
 
-    for (const next of ["/requests", "/holidays", "/tasks", "/home"]) {
+    for (const next of ["/leave", "/holidays", "/tasks", "/home"]) {
       path = next;
       view.rerender(<Gate>current page</Gate>);
       await settled();

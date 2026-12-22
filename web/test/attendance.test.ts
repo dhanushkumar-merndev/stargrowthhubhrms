@@ -101,9 +101,9 @@ describe("blockedText", () => {
     for (const r of ["outside_work", "work_from_home", "on_leave", "holiday", "weekly_off", "day_off", "no_office", "window_closed", "completed", "needs_correction", "x"])
       expect(blockedText(r)).toMatch(/\w/);
     expect(blockedText("not_open_yet", { checkin_opens_at: "2026-11-14T04:00:00Z", timezone: "Asia/Kolkata" })).toBe(
-      "Check-in opens at 9:30 AM.",
+      "Punch-in opens at 9:30 AM.",
     );
-    expect(blockedText("not_open_yet", null)).toBe("Check-in is not open yet.");
+    expect(blockedText("not_open_yet", null)).toBe("Punch-in is not open yet.");
   });
 });
 

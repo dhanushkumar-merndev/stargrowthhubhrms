@@ -76,7 +76,7 @@ export function DevicesConsole({ initialTab = "today" }: { initialTab?: TabKey }
   if (!c.canManageDevices) {
     return (
       <>
-        <PageTitle title="Attendance machines" back="/action?tab=hr" />
+        <PageTitle title="Attendance machines" back="/home" />
         <div className="p-page">
           <EmptyState art="lock" title="Only HR and Admin can open this" />
         </div>
@@ -89,7 +89,7 @@ export function DevicesConsole({ initialTab = "today" }: { initialTab?: TabKey }
   };
   return (
     <>
-      <PageTitle title="Attendance machines" back="/action?tab=hr" />
+      <PageTitle title="Attendance machines" back="/home" />
       <div className="mx-auto flex max-w-3xl flex-col gap-4 p-page lg:max-w-none">
         <div role="tablist" aria-label="Sections" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
           {TABS.map((t) => (
@@ -171,8 +171,8 @@ function TodayBoard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string 
       <Banner tone="info">
         Repeat scans within {s.duplicate_window_minutes} minutes are ignored.{" "}
         {s.auto_checkout_enabled
-          ? "Anyone still checked in at midnight is checked out automatically and marked “Forgot to check out”."
-          : "Automatic check-out at midnight is off."}
+          ? "Anyone still punched in at midnight is punched out automatically and marked “Forgot to punch out”."
+          : "Automatic punch-out at midnight is off."}
       </Banner>
       {notice && <Banner tone="success">{notice}</Banner>}
       <div className="flex flex-wrap gap-2">
@@ -197,9 +197,9 @@ function TodayBoard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string 
                       {r.pins.length > 0 && ` · PIN ${r.pins.join(", ")}`}
                     </p>
                     <p className="mt-1 text-body-md tabular-nums">
-                      In {clock(r.first_in_at, tz)} · Out {clock(r.out_at, tz)}
-                      {r.out_source === "auto" && " (auto)"}
-                      {r.out_source === "hr" && " (by HR)"} · {minutes(r.worked_minutes)}
+                      {!r.first_in_at && !r.out_at
+                        ? "No punch yet"
+                        : [r.first_in_at && `In ${clock(r.first_in_at, tz)}`, r.out_at && `Out ${clock(r.out_at, tz)}${r.out_source === "auto" ? " (auto)" : r.out_source === "hr" ? " (by HR)" : ""}`, r.worked_minutes != null && minutes(r.worked_minutes)].filter(Boolean).join(" · ")}
                     </p>
                     {r.duplicate_count > 0 && (
                       <p className="text-body-sm text-text-secondary">
@@ -217,7 +217,7 @@ function TodayBoard({ isAdmin, timezone }: { isAdmin: boolean; timezone: string 
                   )}
                   {r.first_in_at && (
                     <Button variant="text" onClick={() => setFixing(r)}>
-                      Fix check-out
+                      Fix punch-out
                     </Button>
                   )}
                 </div>
@@ -278,8 +278,8 @@ function Scans({ employeeId, date, row, tz }: { employeeId: string; date: string
       </ul>
       {row.correction && (
         <p className="mt-2 text-body-sm text-text-secondary">
-          Check-out set to {clock(row.correction.out_at, tz)} by {row.correction.by ?? "HR"}: “{row.correction.reason}”
-          {row.device_out_at && ` (machine check-out was ${clock(row.device_out_at, tz)})`}
+          Punch-out set to {clock(row.correction.out_at, tz)} by {row.correction.by ?? "HR"}: “{row.correction.reason}”
+          {row.device_out_at && ` (machine punch-out was ${clock(row.device_out_at, tz)})`}
         </p>
       )}
     </div>
@@ -305,7 +305,7 @@ export function FixCheckout({ row, date, onClose, onSaved }: { row: DayRow; date
         p_out_time: clearing ? null : outTime,
         p_reason: reason.trim(),
       });
-      onSaved(clearing ? `Correction removed for ${row.employee.name}.` : `Check-out for ${row.employee.name} set to ${outTime}.`);
+      onSaved(clearing ? `Correction removed for ${row.employee.name}.` : `Punch-out for ${row.employee.name} set to ${outTime}.`);
     } catch (err) {
       setError(msg(err, "Could not save."));
     } finally {
@@ -313,14 +313,14 @@ export function FixCheckout({ row, date, onClose, onSaved }: { row: DayRow; date
     }
   };
   return (
-    <Sheet title={`Fix check-out · ${row.employee.name}`} onClose={onClose}>
+    <Sheet title={`Fix punch-out · ${row.employee.name}`} onClose={onClose}>
       <div className="flex flex-col gap-4">
         <p className="text-body-md text-text-secondary">The machine scans stay as they were. This change is recorded with your name and the reason.</p>
         {error && <Banner>{error}</Banner>}
-        <TextField label="Actual check-out time" type="time" value={outTime} onChange={(e) => setOutTime(e.target.value)} error={errors.outTime} />
+        <TextField label="Actual punch-out time" type="time" value={outTime} onChange={(e) => setOutTime(e.target.value)} error={errors.outTime} />
         <TextField label="Reason" value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} error={errors.reason} />
         <Button busy={busy} onClick={() => save(false)}>
-          Save check-out
+          Save punch-out
         </Button>
         {row.correction && (
           <Button variant="outlined" disabled={busy} onClick={() => save(true)}>
@@ -365,8 +365,8 @@ export function RulesForm({
     <Sheet title="Attendance rules" onClose={onClose}>
       <div className="flex flex-col gap-4">
         <ul className="list-disc pl-5 text-body-md text-text-secondary">
-          <li>The first scan of the day is the check-in (IN).</li>
-          <li>The last counted scan is the check-out (OUT); scans in between show as extra.</li>
+          <li>The first scan of the day is the punch-in (IN).</li>
+          <li>The last counted scan is the punch-out (OUT); scans in between show as extra.</li>
           <li>The list starts fresh at midnight ({settings.timezone}).</li>
         </ul>
         {error && <Banner>{error}</Banner>}
@@ -380,7 +380,7 @@ export function RulesForm({
         />
         <label className="flex min-h-12 items-center gap-3 text-body-md">
           <input type="checkbox" className="size-5" checked={auto} disabled={!canEdit} onChange={(e) => setAuto(e.target.checked)} />
-          Check out anyone still in at midnight (marked “Forgot to check out”)
+          Punch out anyone still in at midnight (marked “Forgot to punch out”)
         </label>
         {canEdit ? (
           <Button busy={busy} disabled={!!winErr} onClick={save}>

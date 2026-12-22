@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskDetail, TaskNew, TasksHome, WorkHome, PersonWork } from "@/components/screens/tasks";
-import { actionScopes } from "@/lib/menu";
+import { moreTools } from "@/lib/menu";
+import { navFor } from "@/lib/nav";
 import { caps } from "@/lib/roles";
 import { addDays, dueLabel, minutesLabel, nextStatuses, parseDuration, taskErrors, workErrors, type Task, type WorkLog } from "@/lib/tasks";
 import { SessionProvider } from "@/lib/session";
@@ -94,10 +95,10 @@ describe("task and report rules", () => {
     expect(nextStatuses("cancelled")).toEqual([]);
   });
   it("menus: everyone gets tasks and reports; HR/Admin get team reports", () => {
-    const labels = (role: "employee" | "hr" | "admin") => actionScopes(caps(ctx(role))).flatMap((s) => s.items.map((i) => i.label));
-    expect(labels("employee")).toEqual(expect.arrayContaining(["My tasks", "Daily work report"]));
-    expect(labels("employee")).not.toContain("Team work reports");
-    expect(labels("hr")).toEqual(expect.arrayContaining(["Team work reports", "Give a task"]));
+    const hrefs = (role: "employee" | "hr" | "admin") => [...navFor(caps(ctx(role))).workspace.map((l) => l.href), ...moreTools(caps(ctx(role))).flatMap((s) => s.items.map((i) => i.href))];
+    expect(hrefs("employee")).toContain("/tasks"); // the daily report is a tab on the same page
+    expect(hrefs("employee")).not.toContain("/work?tab=team");
+    expect(hrefs("hr")).toEqual(expect.arrayContaining(["/work?tab=team", "/tasks/new"]));
   });
 });
 

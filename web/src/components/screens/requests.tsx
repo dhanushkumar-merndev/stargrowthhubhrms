@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, rpc } from "@/lib/api";
 import { dayLabel } from "@/lib/attendance";
-import { SLOT_LABEL, type Slot, daysLabel } from "@/lib/leave";
+import { type LeaveType, SLOT_LABEL, type Slot, daysLabel, needsCertificate } from "@/lib/leave";
 import {
   type Decision,
   type RequestDetail,
@@ -42,6 +42,7 @@ import { useRpc } from "@/lib/use-rpc";
 import { useQueryState } from "@/lib/url-state";
 import type { OrgStructure } from "@/lib/people";
 import { Glyph } from "../glyphs";
+import { FileViewer } from "../files";
 import { HalfDays } from "./half-day";
 import { Art, Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 
@@ -150,6 +151,35 @@ function Timeline({ events, timeZone, ownerId }: { events: RequestEvent[]; timeZ
           </li>
         ))}
       </ol>
+    </SectionCard>
+  );
+}
+
+/** The proof sent with a leave request. `review`: says clearly when there is none. */
+function Proof({ r, review }: { r: RequestDetail; review?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const types = useRpc<LeaveType[]>(r.kind === "leave" ? "list_leave_types" : null, { p_include_inactive: true }).data;
+  if (r.kind !== "leave") return null;
+  const type = types?.find((t) => t.id === r.leave_type?.id);
+  const medical = type?.attachment_class === "medical";
+  const name = medical ? "Medical certificate" : "Document";
+  const id = payloadText(currentPayload(r), "attachment_file_version_id");
+  if (!id) return review && needsCertificate(type) ? <Banner tone="warning">{medical ? "No medical certificate was added." : "No document was added."}</Banner> : null;
+  return (
+    <SectionCard>
+      <div className="flex items-center gap-3">
+        <span className="grid size-12 shrink-0 place-items-center rounded-[14px] bg-primary-soft">
+          <Art name={medical ? "medical" : "attach_file"} size={24} />
+        </span>
+        <span className="min-w-0 flex-1 font-semibold">
+          {name}
+          {medical && <span className="block text-body-sm font-normal text-text-secondary">Removed 7 days after it was sent.</span>}
+        </span>
+        <Button variant="outlined" onClick={() => setOpen(true)} aria-label={`View ${name.toLowerCase()}`}>
+          View
+        </Button>
+      </div>
+      {open && <FileViewer versionId={id} title={name} onClose={() => setOpen(false)} />}
     </SectionCard>
   );
 }
@@ -315,7 +345,7 @@ export function MyRequests({ embedded = false, kinds = MY_KINDS, initialKind = "
   const paged = usePaged("list_my_requests", { p_kind: kind || null, p_state: state || null }, "p_before_created_at", (r) => r.created_at);
   return (
     <>
-      {!embedded && <PageTitle title="My requests" back="/action" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />}
+      {!embedded && <PageTitle title="My requests" back="/home" action={<FilterButton active={state ? 1 : 0} onClick={() => setSheet(true)} />} />}
       <div className={cx("mx-auto flex flex-col gap-4", embedded ? "" : "max-w-xl p-page md:max-w-3xl lg:max-w-none")}>
         <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
@@ -377,14 +407,14 @@ export function MyRequestDetail({ id }: { id: string }) {
   if (q.error)
     return (
       <>
-        <PageTitle title="Request" back="/requests" />
+        <PageTitle title="Request" back="/leave?tab=history" />
         <ErrorState message={q.error.code === "NOT_FOUND" ? "This request does not exist or is not yours." : msg(q.error, "Could not load this request.")} onRetry={() => q.mutate()} />
       </>
     );
   if (!q.data)
     return (
       <>
-        <PageTitle title="Request" back="/requests" />
+        <PageTitle title="Request" back="/leave?tab=history" />
         <LoadingState />
       </>
     );
@@ -395,13 +425,14 @@ export function MyRequestDetail({ id }: { id: string }) {
 
   return (
     <>
-      <PageTitle title={requestTitle(r)} back="/requests" />
+      <PageTitle title={requestTitle(r)} back="/leave?tab=history" />
       <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page pb-32">
         {notice && <Banner tone={notice.tone}>{notice.text}</Banner>}
         <Header r={r} />
         {r.state === "returned" && <Banner tone="warning">Returned for changes{ret ? `: “${ret}”` : "."} Edit and send it again.</Banner>}
         {r.state === "withdrawal_pending" && <Banner tone="info">Your approver has to accept the withdrawal.</Banner>}
         {r.state === "cancellation_pending" && <Banner tone="info">Your approver has to approve the cancellation. The leave stays booked until then.</Banner>}
+        <Proof r={r} />
         <Details r={r} timeZone={tz} />
         <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
         {(edit || a.withdraw || a.cancel) && (
@@ -517,6 +548,11 @@ function DirectDecision({ r, onDone }: { r: RequestRow; onDone: () => void }) {
         </span>
       </div>
       {r.reason && <p className="text-body-md">“{r.reason}”</p>}
+      {r.kind === "outdoor" && (
+        <Link href="/attendance/outdoor" className="self-start font-semibold text-primary">
+          See the photo
+        </Link>
+      )}
       {problem && <Banner>{problem}</Banner>}
       {r.state === "submitted" && (
         <div className="flex gap-2">
@@ -552,22 +588,6 @@ export const CENTER_STATUS = [
   { id: "completed", label: "All decided" },
 ] as const;
 
-function CountCard({ label, value, href, tone }: { label: string; value: number | undefined; href?: string; tone?: "warn" }) {
-  const inner = (
-    <>
-      <p className="text-body-sm text-text-secondary">{label}</p>
-      <p className={cx("text-headline-sm font-semibold", tone === "warn" && (value ?? 0) > 0 && "text-warning")}>{value ?? "—"}</p>
-    </>
-  );
-  return href ? (
-    <Link href={href} className="block rounded-row border border-border bg-surface p-3 hover:ring-1 hover:ring-primary">
-      {inner}
-    </Link>
-  ) : (
-    <div className="rounded-row border border-border bg-surface p-3">{inner}</div>
-  );
-}
-
 /**
  * One inbox for HR and Admin: leave, work from home, late arrivals,
  * corrections and the rest, with counts and filters. Outdoor punch-ins and
@@ -584,6 +604,7 @@ export function RequestCenter() {
   const [search, setSearch] = useState("");
   const [q, setQ] = useState("");
   const [department, setDepartment] = useState("");
+  const [more, setMore] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   useEffect(() => {
@@ -603,46 +624,62 @@ export function RequestCenter() {
   if (!c.canReview)
     return (
       <>
-        <PageTitle title="Approvals" back="/action?tab=hr" />
+        <PageTitle title="Approvals" back="/home" />
         <EmptyState art="lock" title="Only HR or Admin can review requests" />
       </>
     );
   const s = summary.data;
-  const filtered = Boolean(q || department || from || to);
+  const filtered = Boolean(q || kind || department || from || to);
+  const extra = [kind, department, from, to].filter(Boolean).length;
   return (
     <>
-      <PageTitle title="Approvals" back="/action?tab=hr" />
+      <PageTitle title="Approvals" back="/home" />
       <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-3xl lg:max-w-none">
         <PillTabs label="Section" tabs={CENTER_VIEWS} value={view === "halfdays" ? "halfdays" : "requests"} onChange={setView} />
         {view === "halfdays" ? (
           <HalfDays />
         ) : (
           <>
-        <section aria-label="Request totals" className="grid grid-cols-3 gap-3">
-          <CountCard label="Waiting for you" value={s?.waiting} tone="warn" />
-          <CountCard label="Approved" value={s?.approved} />
-          <CountCard label="Not approved" value={s?.rejected} />
-        </section>
-        <PillTabs label="Status" tabs={CENTER_STATUS} value={status as (typeof CENTER_STATUS)[number]["id"]} onChange={setStatus} />
-        <PillTabs label="Request type" tabs={CENTER_KINDS} value={kind} onChange={setKind} />
-        <section aria-label="Filters" className="grid gap-3 md:grid-cols-4">
-          <TextField label="Employee" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or code" />
-          <div>
-            <label htmlFor="rc-department" className="mb-1.5 block text-body-md font-medium text-text-secondary">
-              Department
-            </label>
-            <select id="rc-department" value={department} onChange={(e) => setDepartment(e.target.value)} className="min-h-12 w-full rounded-input border border-rim bg-white px-4">
-              <option value="">All departments</option>
-              {(structure.data?.departments ?? []).filter((d) => d.active).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+        <PillTabs label="Status" tabs={CENTER_STATUS.map((t) => (t.id === "" && s?.waiting ? { ...t, label: `Waiting (${s.waiting})` } : t))} value={status as (typeof CENTER_STATUS)[number]["id"]} onChange={setStatus} />
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1 md:max-w-sm">
+            <TextField label="Employee" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Name or ID" />
           </div>
-          <TextField label="Submitted from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          <TextField label="Submitted to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} error={badRange ? "The end date must be on or after the start date." : undefined} />
-        </section>
+          <Button variant="outlined" aria-expanded={more} onClick={() => setMore(!more)}>
+            {extra ? `Filters (${extra})` : "Filters"}
+          </Button>
+        </div>
+        {more && (
+          <section aria-label="Filters" className="grid gap-3 panel p-4 md:grid-cols-4">
+            <div>
+              <label htmlFor="rc-kind" className="mb-1.5 block text-body-md font-medium text-text-secondary">
+                Request type
+              </label>
+              <select id="rc-kind" value={kind} onChange={(e) => setKind(e.target.value as CenterKind)} className="min-h-12 w-full rounded-input border border-rim bg-white px-4">
+                {CENTER_KINDS.map((k) => (
+                  <option key={k.id} value={k.id}>
+                    {k.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="rc-department" className="mb-1.5 block text-body-md font-medium text-text-secondary">
+                Department
+              </label>
+              <select id="rc-department" value={department} onChange={(e) => setDepartment(e.target.value)} className="min-h-12 w-full rounded-input border border-rim bg-white px-4">
+                <option value="">All departments</option>
+                {(structure.data?.departments ?? []).filter((d) => d.active).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <TextField label="Submitted from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <TextField label="Submitted to" type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} error={badRange ? "The end date must be on or after the start date." : undefined} />
+          </section>
+        )}
         <List
           paged={paged}
           showWho
@@ -652,7 +689,7 @@ export function RequestCenter() {
             <EmptyState
               art="fact_check"
               title={filtered ? "No requests match these filters" : status ? "No requests here" : "Nothing waiting for you"}
-              body={status ? "Decisions appear here, with who decided and when, on each request." : ""}
+              body=""
             />
           }
         />
@@ -772,6 +809,7 @@ export function ApprovalDetail({ id }: { id: string }) {
             {r.employee.name} already has attendance on {conflicts} of these day{conflicts === 1 ? "" : "s"}. Resolve it before approving.
           </Banner>
         )}
+        <Proof r={r} review />
         <Details r={r} timeZone={tz} />
         <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
 

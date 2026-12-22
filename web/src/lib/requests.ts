@@ -87,6 +87,7 @@ export const KIND_LABEL: Record<string, string> = {
   late_excuse: "Late arrival excuse",
   wfh: "Work from home",
   comp_off: "Comp-off",
+  permission: "Permission",
   outdoor: "Outdoor punch-in",
   punch_fix: "Punch fix",
   bank_details: "Salary account",
@@ -104,6 +105,7 @@ export const KIND_ART: Record<string, { tile: string; art: string }> = {
   late_excuse: { tile: "bg-warning-soft", art: "schedule" },
   wfh: { tile: "bg-people-card", art: "home" },
   comp_off: { tile: "bg-leave-card", art: "event_available" },
+  permission: { tile: "bg-warning-soft", art: "schedule" },
   bank_details: { tile: "bg-salary-card", art: "bank" },
   outdoor: { tile: "bg-attendance-card", art: "location_on" },
   punch_fix: { tile: "bg-attendance-card", art: "schedule" },
@@ -151,7 +153,7 @@ export function eventLabel(a: string): string {
 export function ownerActions(r: Pick<RequestRow, "kind" | "state">, isAdmin: boolean) {
   const editable = r.state === "draft" || r.state === "submitted" || r.state === "returned";
   return {
-    edit: editable && (r.kind === "leave" || r.kind === "correction" || r.kind === "wfh" || r.kind === "late_excuse" || r.kind === "comp_off"),
+    edit: editable && (r.kind === "leave" || r.kind === "correction" || r.kind === "wfh" || r.kind === "late_excuse" || r.kind === "comp_off" || r.kind === "permission"),
     editLabel: r.state === "returned" ? "Edit & resubmit" : "Edit",
     withdraw: editable || r.state === "under_review",
     /** Under review the approver has to accept a withdrawal. */
@@ -172,6 +174,8 @@ export function editHref(r: Pick<RequestRow, "kind" | "id">): string | null {
       return `/requests/new/late?edit=${r.id}`;
     case "comp_off":
       return `/requests/new/comp-off?edit=${r.id}`;
+    case "permission":
+      return `/requests/new/permission?edit=${r.id}`;
     case "correction":
       return `/corrections/new?edit=${r.id}`;
     default:
@@ -220,8 +224,9 @@ export function appendPage<T extends { id: string }>(shown: T[], page: T[]): T[]
 export const MY_KINDS = [
   { id: "", label: "All" },
   { id: "leave", label: "Leave" },
-  { id: "correction", label: "Corrections" },
+  { id: "permission", label: "Permission" },
   { id: "wfh", label: "Work from home" },
+  { id: "correction", label: "Punch fixes" },
   { id: "late_excuse", label: "Late" },
   { id: "bank_details", label: "Bank" },
 ] as const;
@@ -247,6 +252,7 @@ export function myEmptyTitle(state: string): string {
 export const REVIEW_KINDS = [
   { id: "", label: "All" },
   { id: "leave", label: "Leave" },
+  { id: "permission", label: "Permission" },
   { id: "correction", label: "Corrections" },
   { id: "wfh", label: "Work from home" },
   { id: "late_excuse", label: "Late" },
@@ -308,8 +314,10 @@ export function stamp(iso: string | null | undefined, timeZone: string): string 
 
 const FIELD_LABEL: Record<string, string> = {
   shift_date: "Day",
-  proposed_in_at: "Checked in at",
-  proposed_out_at: "Checked out at",
+  from_at: "From",
+  to_at: "To",
+  proposed_in_at: "Came in at",
+  proposed_out_at: "Left at",
   personal_email: "Personal email",
   personal_phone: "Personal phone",
   address: "Address",
@@ -324,7 +332,7 @@ const FIELD_LABEL: Record<string, string> = {
 /** Keys shown elsewhere on the detail screen, or internal. */
 const HIDDEN = new Set([
   "reason", "days", "units", "start_date", "end_date", "start_slot", "end_slot", "leave_type_id", "leave_type_code",
-  "leave_type_name", "attachment_file_version_id", "kind", "employee_id", "target_employee_id", "account_number",
+  "leave_type_name", "attachment_file_version_id", "kind", "employee_id", "target_employee_id", "account_number", "covers_start",
 ]);
 
 /** Human rows for a revision payload: known keys first, then other plain values. */

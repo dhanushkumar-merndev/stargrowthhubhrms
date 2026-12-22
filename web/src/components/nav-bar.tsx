@@ -1,14 +1,16 @@
 "use client";
 
-// Phones: four links within thumb reach. Tablets and desktops use the sidebar.
+// Phones: three links and the menu within thumb reach. Tablets and desktops use
+// the sidebar.
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { activeHref, quickFor } from "@/lib/nav";
 import type { Caps } from "@/lib/roles";
+import { Glyph } from "./glyphs";
 import { Art, cx } from "./ui";
 
-export function NavBar({ caps, reviews = 0 }: { caps: Pick<Caps, "canReview">; reviews?: number }) {
+export function NavBar({ caps, reviews = 0, menu = false, onMenu }: { caps: Pick<Caps, "canReview">; reviews?: number; menu?: boolean; onMenu?: () => void }) {
   const path = usePathname();
   const links = quickFor(caps);
   const on = activeHref(path, links);
@@ -32,6 +34,10 @@ export function NavBar({ caps, reviews = 0 }: { caps: Pick<Caps, "canReview">; r
             </Link>
           );
         })}
+        <button type="button" aria-label="Open menu" aria-expanded={menu} onClick={onMenu} className="press flex flex-col items-center justify-center gap-1 text-[12px] font-medium text-text-secondary">
+          <Glyph name="menu" size={22} />
+          Menu
+        </button>
       </div>
     </nav>
   );

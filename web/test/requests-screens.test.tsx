@@ -184,14 +184,17 @@ describe("Approvals", () => {
     expect(calls.some((c) => c.path === "/rpc/list_request_center" || c.path === "/rpc/request_center_summary")).toBe(false);
   });
 
-  it("shows the totals and lists waiting requests; inactive departments are not offered", async () => {
+  it("lists waiting requests with how many wait; the other filters stay folded until asked for", async () => {
     mockFetch(rpcs("hr"));
     wrap(<RequestCenter />);
     expect(await screen.findByText("Ravi Kumar · EMP002")).toBeInTheDocument();
-    const totals = screen.getByRole("region", { name: "Request totals" });
-    expect(await within(totals).findByText("7")).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Waiting (7)" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByLabelText("Department")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+    for (const name of ["Permission", "Outdoor punch-ins", "Punch fixes"]) expect(screen.getByRole("option", { name })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Ops" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Old" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(expect.arrayContaining(["Requests", "Half days", "Outdoor punch-ins", "Punch fixes"]));
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(expect.arrayContaining(["Requests", "Half days"]));
   });
 
   const outdoor = (over: Record<string, unknown> = {}) => ({ ...row(2), id: "o1", kind: "outdoor", state: "submitted", reason: "Client visit", start_date: "2026-12-18", end_date: "2026-12-18", ...over });
@@ -234,13 +237,15 @@ describe("Approvals", () => {
     wrap(<RequestCenter />);
     await screen.findByText("Ravi Kumar · EMP002");
     await userEvent.click(screen.getByRole("tab", { name: "Approved" }));
-    await userEvent.click(screen.getByRole("tab", { name: "Work from home" }));
+    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+    await userEvent.selectOptions(screen.getByLabelText("Request type"), "wfh");
     await userEvent.type(screen.getByLabelText("Employee"), "ravi");
     await userEvent.selectOptions(screen.getByLabelText("Department"), "d1");
     await userEvent.type(screen.getByLabelText("Submitted from"), "2026-12-01");
     await waitFor(() =>
       expect(calls.filter((c) => c.path === "/rpc/list_request_center").at(-1)!.body).toMatchObject({ p_state: "approved", p_kind: "wfh", p_search: "ravi", p_department_id: "d1", p_from: "2026-12-01", p_to: null }),
     );
+    expect(screen.getByRole("button", { name: "Filters (3)" })).toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.path === "/rpc/request_center_summary").at(-1)!.body).toMatchObject({ p_from: "2026-12-01" }));
   });
 
@@ -248,6 +253,7 @@ describe("Approvals", () => {
     const calls = mockFetch(rpcs("hr"));
     wrap(<RequestCenter />);
     await screen.findByText("Ravi Kumar · EMP002");
+    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
     await userEvent.type(screen.getByLabelText("Submitted from"), "2026-12-10");
     await userEvent.type(screen.getByLabelText("Submitted to"), "2026-12-01");
     expect(await screen.findByText("The end date must be on or after the start date.")).toBeInTheDocument();
@@ -265,6 +271,25 @@ describe("Approvals", () => {
 
 describe("Approval detail", () => {
   const opened = (over: Record<string, unknown> = {}) => detail({ state: "under_review", version: 3, authority: "assigned", attendance_conflicts: 0, balance: [{ available: 21, leave_year: 2026, valid_to: "2027-01-01" }], ...over });
+
+  const medical = [{ id: "ml", name: "Medical leave", attachment_class: "medical", requires_attachment: true, paid: true, active: true }];
+  const sick = (payload: object) => opened({ leave_type: { id: "ml", code: "ML", name: "Medical leave" }, revisions: [{ revision_no: 1, created_at: "", payload: { start_date: "2026-12-18", end_date: "2026-12-18", reason: "Fever", ...payload } }] });
+
+  it("shows the medical certificate to whoever decides", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:cert");
+    URL.revokeObjectURL = vi.fn();
+    const calls = mockFetch({ ...session("hr"), "/rpc/list_leave_types": () => ok(medical), "/rpc/open_request_for_review": () => ok(sick({ attachment_file_version_id: "cert-1" })), "/files/cert-1": () => [200, "bytes"] });
+    wrap(<ApprovalDetail id={ID} />);
+    await userEvent.click(await screen.findByRole("button", { name: "View medical certificate" }));
+    expect(await screen.findByRole("dialog", { name: "Medical certificate" })).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.path === "/files/cert-1")).toBe(true));
+  });
+
+  it("warns when medical leave came without a certificate", async () => {
+    mockFetch({ ...session("hr"), "/rpc/list_leave_types": () => ok(medical), "/rpc/open_request_for_review": () => ok(sick({})) });
+    wrap(<ApprovalDetail id={ID} />);
+    expect(await screen.findByText("No medical certificate was added.")).toBeInTheDocument();
+  });
 
   it("opens once, shows the balance and approves with the version", async () => {
     const calls = mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => ok(opened()), "/rpc/decide_request": () => ok(opened({ state: "approved", version: 4 })) });

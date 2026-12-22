@@ -1,22 +1,24 @@
 "use client";
 
-// One place for everything about time off: what is left, asking for leave or
-// working from home, what was asked before, and the holiday calendar. Each tab
-// is the same screen that used to live on its own page, shown without its own
-// header, so the rules (policy checks, balances, approvals) are not repeated.
+// Leave & requests: ask for any kind of time off from one row of tiles, see
+// what was asked before, and what is left. The forms and their rules are the
+// ones the single pages use.
 
+import { useEffect, useRef, useState } from "react";
+import type { Balances, LeaveType } from "@/lib/leave";
+import { daysLabel, needsCertificate } from "@/lib/leave";
 import { useQueryState } from "@/lib/url-state";
-import { PageTitle, PillTabs } from "../ui";
-import { AttendanceRequestForm } from "./request-forms";
-import { HolidayCalendar, LeaveApply, LeaveBalances } from "./leave";
+import { useRpc } from "@/lib/use-rpc";
+import { Glyph } from "../glyphs";
+import { Art, PageTitle, PillTabs, cx } from "../ui";
+import { LeaveApply, LeaveBalances } from "./leave";
+import { AttendanceRequestForm, PermissionForm } from "./request-forms";
 import { MyRequests } from "./requests";
 
 export const LEAVE_TABS = [
-  { id: "balance", label: "Balance" },
   { id: "apply", label: "Apply" },
-  { id: "history", label: "History" },
-  { id: "wfh", label: "Work from home" },
-  { id: "holidays", label: "Holidays" },
+  { id: "history", label: "My requests" },
+  { id: "balance", label: "Leave balance" },
 ] as const;
 
 export type LeaveTab = (typeof LEAVE_TABS)[number]["id"];
@@ -25,36 +27,92 @@ export function isLeaveTab(v: string | null | undefined): v is LeaveTab {
   return LEAVE_TABS.some((t) => t.id === v);
 }
 
-const HISTORY_KINDS = [
-  { id: "", label: "All" },
-  { id: "leave", label: "Leave" },
-  { id: "wfh", label: "Work from home" },
-] as const;
+interface Ask {
+  id: string;
+  label: string;
+  hint: string;
+  art: string;
+}
 
-const WFH_KINDS = [{ id: "wfh", label: "Work from home" }] as const;
+/** Everything a person can ask for: their leave types, then the shorter kinds. */
+export function askTiles(types: LeaveType[], balances: Balances | undefined): Ask[] {
+  const order = (t: LeaveType) => (t.attachment_class === "medical" ? 2 : t.paid ? 0 : 1);
+  const leave = [...types].sort((a, b) => order(a) - order(b)).map((t): Ask => {
+    const left = balances?.balances.find((b) => b.leave_type.id === t.id)?.available_units;
+    const medical = t.attachment_class === "medical";
+    const hint = needsCertificate(t) && medical ? "Certificate needed" : !t.paid ? "No salary for these days" : left != null ? `${daysLabel(left)} left` : "";
+    return { id: t.id, label: t.name, hint, art: medical ? "medical" : t.paid ? "beach" : "event_busy" };
+  });
+  return [
+    ...leave,
+    { id: "permission", label: "Permission", hint: "A few hours off", art: "schedule" },
+    { id: "wfh", label: "Work from home", hint: "", art: "home" },
+    { id: "comp_off", label: "Comp-off", hint: "Worked on a day off", art: "event_available" },
+  ];
+}
 
-export function LeaveHub({ tab, year }: { tab?: string; year?: number }) {
-  const [current, setCurrent] = useQueryState("tab", isLeaveTab(tab) ? tab : null, "balance");
-  const active: LeaveTab = isLeaveTab(current) ? current : "balance";
+function Apply({ initial }: { initial?: string }) {
+  const [ask, setAsk] = useQueryState("ask", initial ?? null, "");
+  const types = useRpc<LeaveType[]>("list_leave_types", { p_include_inactive: false }).data;
+  const balances = useRpc<Balances>("get_leave_balances", { p_leave_year: null }).data;
+  const tiles = askTiles(types ?? [], balances);
+  const picked = tiles.find((t) => t.id === ask);
+  // On a phone the form opens below the tiles: bring it into view.
+  const form = useRef<HTMLElement>(null);
+  const [tapped, setTapped] = useState(0);
+  useEffect(() => {
+    if (tapped) form.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [tapped]);
+  return (
+    <div className="flex flex-col gap-5">
+      <section aria-label="What do you need?">
+        <h2 className="mb-3 text-title-md font-semibold tracking-[-0.02em]">What do you need?</h2>
+        <div role="radiogroup" aria-label="What do you need?" className="grid grid-cols-2 gap-2.5 md:grid-cols-3 lg:grid-cols-4">
+          {tiles.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="radio"
+              aria-checked={t.id === ask}
+              onClick={() => (setAsk(t.id), setTapped((n) => n + 1))}
+              className={cx("press relative flex min-h-[92px] flex-col items-start gap-1.5 rounded-card border p-3.5 text-left", t.id === ask ? "border-primary bg-primary-soft" : "border-border bg-surface hover:border-rim")}
+            >
+              <Art name={t.art} size={24} />
+              <span className="text-[15px] font-semibold leading-tight">{t.label}</span>
+              {t.hint && <span className="text-body-sm leading-tight text-text-secondary">{t.hint}</span>}
+              {t.id === ask && <Glyph name="check" size={18} className="absolute right-3 top-3 text-primary" />}
+            </button>
+          ))}
+        </div>
+      </section>
+      {picked && (
+        <section aria-label={picked.label} className="panel scroll-mt-20 overflow-hidden" key={picked.id} ref={form}>
+          <h2 className="px-page pt-4 text-[19px] font-semibold tracking-[-0.03em]">{picked.label}</h2>
+          {picked.id === "permission" ? (
+            <PermissionForm embedded />
+          ) : picked.id === "wfh" || picked.id === "comp_off" ? (
+            <AttendanceRequestForm kind={picked.id} embedded />
+          ) : (
+            <LeaveApply embedded initialType={picked.id} />
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function LeaveHub({ tab, ask }: { tab?: string; ask?: string }) {
+  const [current, setCurrent] = useQueryState("tab", isLeaveTab(tab) ? tab : null, "apply");
+  const active: LeaveTab = isLeaveTab(current) ? current : "apply";
   return (
     <>
-      <PageTitle title="Leave & holidays" back="/action" />
-      <div className="mx-auto flex max-w-xl flex-col gap-4 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-none">
+      <PageTitle title="Leave & requests" back="/home" />
+      <div className="mx-auto flex max-w-xl flex-col gap-5 px-page pb-10 md:max-w-3xl lg:max-w-none">
         <PillTabs label="Leave sections" tabs={LEAVE_TABS} value={active} onChange={setCurrent} />
         <div role="tabpanel" aria-label={LEAVE_TABS.find((t) => t.id === active)?.label}>
-          {active === "balance" && <LeaveBalances embedded />}
-          {active === "apply" && <LeaveApply embedded />}
-          {active === "history" && <MyRequests embedded kinds={HISTORY_KINDS} initialKind="leave" />}
-          {active === "wfh" && (
-            <div className="flex flex-col gap-6">
-              <AttendanceRequestForm kind="wfh" embedded />
-              <section aria-label="Work from home history" className="flex flex-col gap-2">
-                <h2 className="text-title-md font-semibold">Your work from home requests</h2>
-                <MyRequests embedded kinds={WFH_KINDS} initialKind="wfh" />
-              </section>
-            </div>
-          )}
-          {active === "holidays" && <HolidayCalendar embedded initialYear={year} />}
+          {active === "apply" && <Apply initial={ask} />}
+          {active === "history" && <MyRequests embedded />}
+          {active === "balance" && <LeaveBalances />}
         </div>
       </div>
     </>

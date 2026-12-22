@@ -1,19 +1,22 @@
 import { notFound } from "next/navigation";
-import { AttendanceRequestForm } from "@/components/screens/request-forms";
+import { AttendanceRequestForm, PermissionForm } from "@/components/screens/request-forms";
 
 export const metadata = { title: "New request · HRMS" };
 
-const KINDS = { wfh: "wfh", late: "late_excuse", late_excuse: "late_excuse", "comp-off": "comp_off", comp_off: "comp_off" } as const;
+const KINDS = { wfh: "wfh", late: "late_excuse", late_excuse: "late_excuse", "comp-off": "comp_off", comp_off: "comp_off", permission: "permission" } as const;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function NewRequestPage({
   params,
   searchParams,
 }: {
   params: Promise<{ kind: string }>;
-  searchParams: Promise<{ date?: string }>;
+  searchParams: Promise<{ date?: string; edit?: string }>;
 }) {
-  const [{ kind }, { date }] = await Promise.all([params, searchParams]);
+  const [{ kind }, { date, edit }] = await Promise.all([params, searchParams]);
   const k = KINDS[kind as keyof typeof KINDS];
   if (!k) notFound();
-  return <AttendanceRequestForm kind={k} initialDate={date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined} />;
+  const initialDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
+  const editId = edit && UUID.test(edit) ? edit : undefined;
+  return k === "permission" ? <PermissionForm initialDate={initialDate} editId={editId} /> : <AttendanceRequestForm kind={k} initialDate={initialDate} editId={editId} />;
 }

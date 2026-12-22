@@ -43,7 +43,7 @@ import { EmployeePicker } from "./payroll";
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const days = (units: number | null | undefined) => (units == null ? "—" : `${units / 2} day${units === 2 ? "" : "s"}`);
 
-function Page({ title, back = "/action?tab=hr", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
+function Page({ title, back = "/action", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <>
       <PageTitle title={title} back={back} action={action} />
@@ -1060,16 +1060,18 @@ export function WorkspaceScreen() {
               {c.isAdmin && <Stat label="Unassigned reviews" value={w.unassigned_reviews} tone={w.unassigned_reviews ? "error" : undefined} href="/approvals?scope=unassigned" />}
               <Stat label="Missed punches (7 days)" value={w.missed_punches_7d} />
             </div>
-            <SectionCard>
-              <h2 className="mb-2 text-title-sm font-semibold">
-                This week · {dayLabel(w.week.from)} – {dayLabel(w.week.to)}
-              </h2>
-              <KeyValue k="Present days" v={String(w.week.totals.present_days)} />
-              <KeyValue k="Absent days" v={String(w.week.totals.absent_days)} />
-              <KeyValue k="Late days" v={String(w.week.totals.late_days)} />
-              <KeyValue k="Leave / WFH / outside" v={`${w.week.totals.leave_days} / ${w.week.totals.wfh_days} / ${w.week.totals.outside_days}`} />
-              <KeyValue k="Hours short" v={`${Math.round(w.week.totals.shortfall_seconds / 360) / 10} h`} />
-            </SectionCard>
+            {w.week?.totals && (
+              <SectionCard>
+                <h2 className="mb-2 text-title-sm font-semibold">
+                  This week · {dayLabel(w.week.from)} – {dayLabel(w.week.to)}
+                </h2>
+                <KeyValue k="Present days" v={String(w.week.totals.present_days)} />
+                <KeyValue k="Absent days" v={String(w.week.totals.absent_days)} />
+                <KeyValue k="Late days" v={String(w.week.totals.late_days)} />
+                <KeyValue k="Leave / WFH / outside" v={`${w.week.totals.leave_days} / ${w.week.totals.wfh_days} / ${w.week.totals.outside_days}`} />
+                <KeyValue k="Hours short" v={`${Math.round(w.week.totals.shortfall_seconds / 360) / 10} h`} />
+              </SectionCard>
+            )}
             {w.storage && c.isAdmin && (
               <SectionCard>
                 <KeyValue k="Storage" v={`${bytesLabel(w.storage.used_bytes + w.storage.reserved_bytes)} of ${bytesLabel(w.storage.budget_bytes)} (${storagePercent(w.storage.used_bytes, w.storage.reserved_bytes, w.storage.budget_bytes)}%)`} />

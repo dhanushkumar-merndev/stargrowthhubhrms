@@ -36,7 +36,7 @@ export function Punch({ deps }: { deps?: PunchDeps }) {
   if (summary.error || device.error) {
     return (
       <>
-        <PageTitle title="Check in / out" back="/home" />
+        <PageTitle title="Punch in / out" back="/home" />
         <ErrorState
           message={(summary.error ?? device.error)!.message}
           onRetry={() => {
@@ -50,7 +50,7 @@ export function Punch({ deps }: { deps?: PunchDeps }) {
   if (!summary.data || device.data === undefined || !context) {
     return (
       <>
-        <PageTitle title="Check in / out" back="/home" />
+        <PageTitle title="Punch in / out" back="/home" />
         <LoadingState />
       </>
     );
@@ -117,12 +117,12 @@ export function Punch({ deps }: { deps?: PunchDeps }) {
 
   return (
     <>
-      <PageTitle title="Check in / out" back="/home" />
+      <PageTitle title="Punch in / out" back="/home" />
       <div className="mx-auto flex max-w-xl md:max-w-2xl flex-col gap-4 p-page">
         {done ? (
           <SectionCard className="bg-success-soft">
             <div role="status" className="flex flex-col gap-1">
-              <p className="text-title-md font-semibold text-success">{done.action === "IN" ? "Checked in" : "Checked out"}</p>
+              <p className="text-title-md font-semibold text-success">{done.action === "IN" ? "Punched in" : "Punched out"}</p>
               <p className="text-body-md text-text">
                 at {clock(done.server_time, shift?.timezone ?? context.org.timezone)}
                 {done.distance_m != null && ` · ${Math.round(done.distance_m)} m from the office`}
@@ -148,10 +148,10 @@ export function Punch({ deps }: { deps?: PunchDeps }) {
                   {clock(shift.start_at, shift.timezone)} – {clock(shift.end_at, shift.timezone)}
                 </p>
                 {shift.effective_in_at && (
-                  <p className="text-body-md text-text-secondary">Checked in at {clock(shift.effective_in_at, shift.timezone)}</p>
+                  <p className="text-body-md text-text-secondary">Punched in at {clock(shift.effective_in_at, shift.timezone)}</p>
                 )}
               </div>
-              {action && <StatusChip label={action === "IN" ? "Ready to check in" : "Ready to check out"} tone="info" />}
+              {action && <StatusChip label={action === "IN" ? "Ready to punch in" : "Ready to punch out"} tone="info" />}
             </div>
           </SectionCard>
         )}
@@ -184,7 +184,7 @@ export function Punch({ deps }: { deps?: PunchDeps }) {
               Check my location
             </Button>
             <Button busy={step === "verifying"} disabled={busy || !shift?.office} onClick={punch}>
-              {action === "IN" ? "Check in" : "Check out"}
+              {action === "IN" ? "Punch in" : "Punch out"}
             </Button>
             <p className="text-center text-body-sm text-text-secondary">
               You will confirm with your fingerprint, face or screen lock. Your location is sent once, with the punch.

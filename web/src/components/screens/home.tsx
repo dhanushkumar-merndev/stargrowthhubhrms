@@ -12,10 +12,9 @@ import { useSession } from "@/lib/session";
 import { minutesLabel } from "@/lib/tasks";
 import { useQueryState } from "@/lib/url-state";
 import { useRpc } from "@/lib/use-rpc";
-import { Glyph } from "../glyphs";
 import { Art, ErrorState, cx } from "../ui";
 import { CelebrationsCard } from "./celebrations";
-import { BalanceCard, HolidaysCard, MonthCard, MyTeamCard, OrgWeek, PhoneTeamToday, RequestsCard, TeamToday, WaitingCard, WeekCard, WorkCard } from "./home-cards";
+import { BalanceCard, HolidaysCard, MonthCard, MyTeamCard, PhoneTeamToday, RequestsCard, TeamToday } from "./home-cards";
 import { MonthCalendar } from "./month-calendar";
 import { TwoStepNudge } from "./two-step";
 
@@ -129,8 +128,7 @@ export function Home({ now }: { now?: Date }) {
       </div>
 
       <Banner at={at} now={now} tz={tz} home={h} dash={d} failed={Boolean(home.error && dash.error)} />
-      <Shortcuts team={team} />
-      <Notices h={h} staff={caps.isHrOrAdmin} />
+      <Notices h={h} d={d} staff={caps.isHrOrAdmin} />
 
       {dash.error && (
         <div className="panel mb-4">
@@ -139,17 +137,12 @@ export function Home({ now }: { now?: Date }) {
       )}
       {/* Two columns from tablets up. On phones the left column's cards come
           first, except that My day opens with the leave balance. */}
-      <div className="grid items-start gap-4 max-md:grid-cols-[minmax(0,1fr)] md:grid-cols-2 lg:grid-cols-[minmax(0,1.13fr)_minmax(0,1fr)] lg:gap-5">
+      <div className="mt-4 grid items-start gap-4 max-md:grid-cols-[minmax(0,1fr)] md:grid-cols-2 lg:grid-cols-[minmax(0,1.13fr)_minmax(0,1fr)] lg:gap-5">
         {team ? (
           <>
-            <div className={COLUMN}>
-              {d && !d.has_machines ? h?.team && <PhoneTeamToday t={h.team} /> : <TeamToday tz={tz} />}
-              {d?.org && <OrgWeek o={d.org} />}
-              {d?.team && <MyTeamCard t={d.team} />}
-            </div>
+            <div className={COLUMN}>{d && !d.has_machines ? h?.team && <PhoneTeamToday t={h.team} /> : <TeamToday tz={tz} />}</div>
             <div className={COLUMN}>
               <RequestsCard review />
-              {d?.org && <WaitingCard o={d.org} />}
               {holidays}
               <CelebrationsCard />
             </div>
@@ -158,7 +151,6 @@ export function Home({ now }: { now?: Date }) {
           <>
             <div className={cx(COLUMN, "max-md:order-2")}>
               <MonthCalendar today={today} />
-              <WeekCard d={d} />
               <MonthCard d={d} />
               {d?.team && !caps.isHrOrAdmin && <MyTeamCard t={d.team} />}
             </div>
@@ -166,7 +158,6 @@ export function Home({ now }: { now?: Date }) {
               <BalanceCard />
               <div className={cx(COLUMN, "max-md:order-3")}>
                 <RequestsCard review={false} />
-                <WorkCard d={d} />
                 {holidays}
                 <CelebrationsCard />
               </div>
@@ -189,16 +180,16 @@ interface NextStep {
 
 const elapsed = (from: string, at: Date) => minutesLabel(Math.max(0, Math.floor((at.getTime() - new Date(from).getTime()) / 60000))) || "0 m";
 const OUTSIDE = { href: "/attendance/outdoor/new", label: "Outdoor punch-in", art: "location" };
-const WFH = { href: "/leave?tab=wfh", label: "Work from home", art: "home" };
+const WFH = { href: "/leave?ask=wfh", label: "Work from home", art: "home" };
 const DETAILS = { href: "/attendance/today", label: "Today's details", art: "event_note" };
-const FIX = { href: "/corrections/new", label: "Request a change", art: "edit_calendar" };
+const FIX = { href: "/corrections/new", label: "Fix my punch", art: "edit_calendar" };
 
 function blockedLine(blocked: string | null | undefined, s: HomeSummary["shift"], tz: string): string {
   switch (blocked) {
     case "outside_work":
-      return `Outside work today${s?.outside_reason ? ` (${s.outside_reason})` : ""}. No check-in needed.`;
+      return `Outside work today${s?.outside_reason ? ` (${s.outside_reason})` : ""}. No punch needed.`;
     case "work_from_home":
-      return "Working from home today (approved). No check-in needed.";
+      return "Working from home today. No punch needed.";
     case "on_leave":
       return "You are on approved leave today.";
     case "weekly_off":
@@ -208,15 +199,15 @@ function blockedLine(blocked: string | null | undefined, s: HomeSummary["shift"]
     case "no_office":
       return "No office is assigned to you yet.";
     case "not_open_yet":
-      return `Check-in opens at ${niceTime(s?.checkin_opens_at, tz)}.`;
+      return `Punch-in opens at ${niceTime(s?.checkin_opens_at, tz)}.`;
     case "window_closed":
-      return "The check-in window has closed for today.";
+      return "Punch-in has closed for today.";
     case "completed":
       return "You have completed today's shift.";
     case "needs_correction":
-      return "This shift needs a punch correction.";
+      return "Today's punch needs a fix.";
     default:
-      return s ? "Check-in is currently unavailable." : "No shift is scheduled for you today.";
+      return s ? "Punch-in is not available now." : "No shift is scheduled for you today.";
   }
 }
 
@@ -235,7 +226,7 @@ export function nextStep(home: HomeSummary | undefined, dash: Dashboard | undefi
   }
   if (blocked === "holiday" || s?.kind === "holiday") {
     const name = home?.upcoming_holidays.find((x) => x.date.slice(0, 10) === home.today.slice(0, 10))?.name;
-    return { tone: "off", line: `Happy holiday!${name ? ` ${name} ·` : ""} No check-in needed today.`, actions: [] };
+    return { tone: "off", line: `Happy holiday!${name ? ` ${name} ·` : ""} No punch needed today.`, actions: [] };
   }
   if (dash?.has_machines) {
     if (blocked && ["on_leave", "work_from_home", "outside_work", "weekly_off", "day_off"].includes(blocked)) return { tone: "off", line: blockedLine(blocked, s, tz), actions: [] };
@@ -246,10 +237,10 @@ export function nextStep(home: HomeSummary | undefined, dash: Dashboard | undefi
   if (s?.next_action === "OUT")
     return {
       tone: "good",
-      line: s.effective_in_at ? `Checked in at ${niceTime(s.effective_in_at, tz)} · ${elapsed(s.effective_in_at, at)} so far${s.is_late ? " · late" : ""}` : "Checked in",
-      actions: [{ href: "/punch", label: "Check out", art: "logout" }, FIX],
+      line: s.effective_in_at ? `Punched in at ${niceTime(s.effective_in_at, tz)} · ${elapsed(s.effective_in_at, at)} so far${s.is_late ? " · late" : ""}` : "Punched in",
+      actions: [{ href: "/punch", label: "Punch out", art: "logout" }, FIX],
     };
-  if (s?.next_action === "IN") return { tone: "wait", line: "Not checked in. Ready when you are.", actions: [{ href: "/punch", label: "Check in", art: "login" }, WFH] };
+  if (s?.next_action === "IN") return { tone: "wait", line: "Not punched in yet.", actions: [{ href: "/punch", label: "Punch in", art: "login" }, WFH] };
   return { tone: blocked === "not_open_yet" || blocked === "needs_correction" ? "wait" : "off", line: blockedLine(blocked, s, tz), actions: blocked === "needs_correction" ? [FIX] : [] };
 }
 
@@ -273,11 +264,11 @@ function Banner({ at, now, tz, home, dash, failed }: { at: Date; now?: Date; tz:
   return (
     <section aria-label="Today" className="relative isolate overflow-hidden rounded-[20px] bg-primary-deep text-white shadow-lift">
       <div aria-hidden className="scene scene-day absolute inset-0 -z-20" />
-      <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,#6d0f0ce6_0%,#7d120e99_42%,transparent_78%)] max-md:bg-[linear-gradient(180deg,#6d0f0ccc_0%,#7d120e8c_60%,#6d0f0cd9_100%)]" />
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,#6d0f0ce6_0%,#7d120e99_42%,transparent_78%)] max-md:bg-[linear-gradient(180deg,#6d0f0ce0_0%,#6d0f0cbf_55%,#6d0f0ce6_100%)]" />
       <div className="flex min-h-[212px] flex-col items-start justify-center gap-3.5 px-5 py-6 md:px-9">
         <p className="flex min-h-7 items-start gap-2.5 text-[15px] font-medium leading-snug" aria-live="polite">
           <i aria-hidden className={cx("mt-1.5 size-2.5 shrink-0 rounded-full", step?.tone === "good" ? "bg-[#7ee0a8]" : step?.tone === "wait" ? "bg-[#ffd27a]" : "bg-white/60")} />
-          {step ? step.line : failed ? "Could not load today. Pull to refresh or try again." : "Checking today…"}
+          {step ? step.line : failed ? "Could not load today. Please refresh." : "Checking today…"}
         </p>
         <LiveTime now={now} tz={tz} />
         <p className="min-h-5 text-body-md text-white/85">{shift}</p>
@@ -301,41 +292,17 @@ function Banner({ at, now, tz, home, dash, failed }: { at: Date; now?: Date; tz:
   );
 }
 
-/* ── Shortcuts and notices ──────────────────────────────────────────────── */
+/* ── Notices ────────────────────────────────────────────────────────────── */
 
-const MINE = [
-  { href: "/leave?tab=apply", label: "Apply for leave", art: "flight_takeoff" },
-  { href: "/requests", label: "My requests", art: "description" },
-  { href: "/salary", label: "Payslips", art: "wallet" },
-  { href: "/work", label: "Daily report", art: "edit_note" },
-];
-const TEAM = [
-  { href: "/employees/new", label: "Add employee", art: "person_add" },
-  { href: "/employees", label: "People", art: "groups" },
-  { href: "/devices", label: "Machines", art: "fingerprint" },
-  { href: "/payroll/uploads", label: "Payroll", art: "payroll" },
-];
-
-function Shortcuts({ team }: { team: boolean }) {
-  return (
-    <nav aria-label="Quick actions" className="mb-4 grid grid-cols-4 border-b border-border py-2 lg:mb-5">
-      {(team ? TEAM : MINE).map((s, i) => (
-        <Link key={s.href} href={s.href} className={cx("press group flex min-h-[54px] items-center gap-3 rounded-button px-4 text-[15px] font-semibold hover:bg-sunken max-md:flex-col max-md:justify-center max-md:gap-1.5 max-md:px-1 max-md:text-center max-md:text-[12px] max-md:leading-tight", i > 0 && "md:border-l md:border-border")}>
-          <Art name={s.art} size={22} />
-          <span className="md:flex-1">{s.label}</span>
-          <Glyph name="north_east" size={17} className="text-text-secondary transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 max-lg:hidden" />
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-function Notices({ h, staff }: { h?: HomeSummary; staff: boolean }) {
+function Notices({ h, d, staff }: { h?: HomeSummary; d?: Dashboard; staff: boolean }) {
   const slip = h?.extras?.latest_payslip?.salary_month;
   const month = slip ? new Date(`${slip.slice(0, 10)}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" }) : null;
   const items: { href: string; art: string; text: string; go: string; alert?: boolean }[] = [];
-  if (h && h.exception_days > 0) items.push({ href: "/attendance?filter=needs_correction", art: "error", text: `${h.exception_days} day${h.exception_days === 1 ? " needs" : "s need"} a punch correction`, go: "Fix a punch", alert: true });
+  if (h && h.exception_days > 0) items.push({ href: "/attendance?filter=needs_correction", art: "error", text: `${h.exception_days} day${h.exception_days === 1 ? " needs" : "s need"} a punch fix`, go: "Fix a punch", alert: true });
   if (h && h.unassigned_reviews > 0) items.push({ href: "/approvals?scope=unassigned", art: "person_search", text: `${h.unassigned_reviews} request${h.unassigned_reviews === 1 ? " needs" : "s need"} an approver assigned`, go: "Review", alert: true });
+  const late = d?.me.tasks.overdue ?? 0;
+  const due = d?.me.tasks.due_today ?? 0;
+  if (late + due > 0) items.push({ href: "/tasks", art: "task_alt", text: late ? `${late} task${late === 1 ? " is" : "s are"} overdue` : `${due} task${due === 1 ? "" : "s"} due today`, go: "Open", alert: late > 0 });
   if (month) items.push({ href: "/salary", art: "receipt_long", text: `${month} payslip is ready`, go: "Open" });
   for (const t of h?.extras?.admin_tasks ?? []) if (t.kind !== "reviewer_missing" && t.title) items.push({ href: t.kind === "archive_due" ? "/admin/archive" : "/action", art: t.kind === "archive_due" ? "archive" : "task_alt", text: t.title, go: "Open" });
   return (

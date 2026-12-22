@@ -42,7 +42,7 @@ import { EmployeePicker } from "./payroll";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
-function Page({ title, back = "/action?tab=hr", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
+function Page({ title, back = "/action", children, action }: { title: string; back?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <>
       <PageTitle title={title} back={back} action={action} />
@@ -161,7 +161,7 @@ function AttendanceRules({ s, reload }: { s: AttendanceSettings; reload: () => u
       <div className="flex flex-col gap-3">
         {a.error && <Banner>{a.error}</Banner>}
         {done && <Banner tone="success">Saved.</Banner>}
-        <Toggle label="Close open days automatically" checked={auto} onChange={setAuto} hint="A day with only a check-in is closed at the shift end plus any extension." />
+        <Toggle label="Close open days automatically" checked={auto} onChange={setAuto} hint="A day with only a punch-in is closed at the shift end plus any extension." />
         <TextField label="Ignore repeat punches within (minutes)" inputMode="numeric" value={win} onChange={(e) => setWin(e.target.value)} />
         <Button
           variant="outlined"
@@ -421,7 +421,7 @@ export function Shifts({ now = new Date() }: { now?: Date }) {
                     <KeyValue k="Days" v={shiftDaysLabel(cur.weekly_mask)} />
                     <KeyValue k="Late after" v={`${cur.grace_seconds / 60} min grace`} />
                     {cur.lunch_start_local && <KeyValue k="Lunch" v={`${hm(cur.lunch_start_local)}–${hm(cur.lunch_end_local)}`} />}
-                    {cur.checkout_extension_enabled && <KeyValue k="Checkout extension" v={hoursLabel(cur.checkout_extension_seconds / 60)} />}
+                    {cur.checkout_extension_enabled && <KeyValue k="Punch-out extension" v={hoursLabel(cur.checkout_extension_seconds / 60)} />}
                     <KeyValue k="Since" v={dayLabel(cur.effective_from)} />
                   </>
                 ) : (
@@ -546,10 +546,10 @@ function ShiftSheet({ shift, from, today, onClose, onSaved }: { shift: Shift | n
         <TextField label="Lunch from (optional)" type="time" value={f.lunch_start} onChange={(e) => set("lunch_start")(e.target.value)} />
         <TextField label="Lunch to" type="time" value={f.lunch_end} onChange={(e) => set("lunch_end")(e.target.value)} error={err("lunch_end")} />
       </div>
-      <TextField label="Earliest check-in before start (minutes)" inputMode="numeric" value={f.early_entry_min} onChange={(e) => set("early_entry_min")(e.target.value)} error={err("early_entry_min")} />
+      <TextField label="Earliest punch-in before start (minutes)" inputMode="numeric" value={f.early_entry_min} onChange={(e) => set("early_entry_min")(e.target.value)} error={err("early_entry_min")} />
       <Toggle label="Count early arrival as worked time" checked={f.early_credit} onChange={set("early_credit")} />
       <Toggle label="Allow checking out after the end" checked={f.extension} onChange={set("extension")} />
-      {f.extension && <TextField label="Checkout extension (minutes)" inputMode="numeric" value={f.extension_min} onChange={(e) => set("extension_min")(e.target.value)} error={err("extension_min")} />}
+      {f.extension && <TextField label="Punch-out extension (minutes)" inputMode="numeric" value={f.extension_min} onChange={(e) => set("extension_min")(e.target.value)} error={err("extension_min")} />}
     </SheetForm>
   );
 }

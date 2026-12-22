@@ -1,37 +1,34 @@
 "use client";
 
-// leave_screen.dart (balances + history), leave_apply_screen.dart (apply or
-// edit with a live server preview) and the holiday calendar.
+// leave_screen.dart (balances) and leave_apply_screen.dart (apply or edit with
+// a live server preview).
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { satLabel } from "@/lib/admin";
 import { ApiError, newOperationId, rpc } from "@/lib/api";
 import { dayLabel, todayIn } from "@/lib/attendance";
 import {
   type Balances,
-  type HolidayYear,
   type LeaveType,
   type Preview,
   type Slot,
-  SLOT_LABEL,
   balanceAfter,
   daysLabel,
   leaveFormErrors,
   mapLeaveFields,
+  needsCertificate,
   normalizeSlots,
   slotOptions,
-  splitHolidays,
 } from "@/lib/leave";
-import { type RequestDetail, type RequestRow, currentPayload, requestDates, requestTitle, stateOf } from "@/lib/requests";
+import { type RequestDetail, currentPayload, requestDates, requestTitle, stateOf } from "@/lib/requests";
 import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
 import { type FileClass, uploadFile } from "@/lib/files";
 import { FilePicker } from "../files";
 import { Glyph } from "../glyphs";
-import { Art, Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, SectionCard, StatusChip, TextArea, TextField, cx } from "../ui";
+import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, SectionCard, StatusChip, TextArea, TextField, cx } from "../ui";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
@@ -49,16 +46,13 @@ const plainDays = (units: number | null | undefined) => {
   return String(d);
 };
 
-export function LeaveBalances({ embedded = false }: { embedded?: boolean } = {}) {
+export function LeaveBalances() {
   const [year, setYear] = useState<number | null>(null);
   const bal = useRpc<Balances>("get_leave_balances", { p_leave_year: year });
-  const history = useRpc<RequestRow[]>("list_my_requests", { p_kind: "leave", p_limit: 10 });
   const shown = bal.data?.leave_year ?? year;
 
   return (
-    <>
-      {!embedded && <PageTitle title="Leave" back="/action" />}
-      <div className="mx-auto flex max-w-xl flex-col gap-3 px-page pb-24 pt-2 md:max-w-3xl lg:max-w-none">
+      <div className="flex flex-col gap-3">
         {shown != null && (
           <div className="flex items-center">
             <button type="button" onClick={() => setYear(shown - 1)} aria-label="Previous leave year" className="grid size-12 place-items-center rounded-full">
@@ -116,45 +110,7 @@ export function LeaveBalances({ embedded = false }: { embedded?: boolean } = {})
             ))}
           </ul>
         )}
-        <h2 className="mt-3 text-title-md font-medium">Leave history</h2>
-        {history.error ? (
-          <ErrorState message={msg(history.error, "Could not load your leave.")} onRetry={() => history.mutate()} />
-        ) : !history.data ? (
-          <LoadingState />
-        ) : history.data.length === 0 ? (
-          <p className="p-4 text-body-md text-text-secondary">No leave requests yet.</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {history.data.map((r) => {
-              const s = stateOf(r.state);
-              return (
-                <li key={r.id}>
-                  <Link href={`/requests/${r.id}`} className="flex items-center gap-3 rounded-row border border-border bg-surface p-3">
-                    <span className="grid size-icon-tile shrink-0 place-items-center rounded-xl bg-leave-card">
-                      <Art name="beach" size={28} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-title-sm font-semibold">{requestTitle(r)}</span>
-                      <span className="block text-body-md text-text-secondary">
-                        {requestDates(r)} · {daysLabel(r.units)}
-                      </span>
-                    </span>
-                    <StatusChip label={s.label} tone={s.tone} />
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
       </div>
-      <Link
-        href="/leave/apply"
-        className="fixed bottom-[calc(84px+env(safe-area-inset-bottom))] right-4 z-20 inline-flex h-14 items-center gap-2 rounded-2xl bg-primary px-4 text-[15px] font-semibold text-white shadow-lift press md:bottom-6"
-      >
-        <Glyph name="add" />
-        Apply leave
-      </Link>
-    </>
   );
 }
 
@@ -205,7 +161,8 @@ function usePreview(typeId: string, start: string, end: string, startSlot: Slot,
   return { preview: current, loading: !!key && !current };
 }
 
-export function LeaveApply({ editId, now = new Date(), embedded = false }: { editId?: string; now?: Date; embedded?: boolean }) {
+/** `initialType`: the kind was already picked from a tile, so the form does not ask again. */
+export function LeaveApply({ editId, initialType, now = new Date(), embedded = false }: { editId?: string; initialType?: string; now?: Date; embedded?: boolean }) {
   const router = useRouter();
   const { context } = useSession();
   const isAdmin = caps(context).isAdmin;
@@ -215,11 +172,12 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
   const bal = useRpc<Balances>("get_leave_balances", { p_leave_year: null });
   const existing = useRpc<RequestDetail>(editId ? "get_my_request" : null, { p_request_id: editId });
 
-  const [typeId, setTypeId] = useState("");
+  const [typeId, setTypeId] = useState(initialType ?? "");
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
   const [startSlot, setStartSlot] = useState<Slot>("FULL");
   const [endSlot, setEndSlot] = useState<Slot>("FULL");
+  const [wasMixed, setWasMixed] = useState(false);
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
@@ -244,6 +202,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
     setStartSlot((p.start_slot as Slot) ?? "FULL");
     setEndSlot((p.end_slot as Slot) ?? "FULL");
     setReason(String(p.reason ?? ""));
+    setWasMixed(p.start_date !== p.end_date && [p.start_slot, p.end_slot].some((x) => x === "AM" || x === "PM"));
     setKept(p.attachment_file_version_id ? String(p.attachment_file_version_id) : null);
   }, [existing.data, today]);
 
@@ -252,6 +211,10 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
   const datesOk = /^\d{4}-\d{2}-\d{2}$/.test(start) && /^\d{4}-\d{2}-\d{2}$/.test(end) && !Number.isNaN(Date.parse(start)) && !Number.isNaN(Date.parse(end)) && end >= start;
   const halfDay = type?.half_day_allowed ?? true;
   const slots = normalizeSlots(startSlot, endSlot, single, halfDay);
+  const half = halfDay && single && startSlot !== "FULL";
+  const mixed = halfDay && !single && (wasMixed || slots.start !== "FULL" || slots.end !== "FULL");
+  const medical = type?.attachment_class === "medical";
+  const proof = needsCertificate(type);
   const { preview, loading } = usePreview(typeId, start, end, slots.start, slots.end);
   const balance = bal.data?.balances.find((b) => b.leave_type.id === typeId);
   const after = type?.paid ? balanceAfter(balance?.available_units, preview?.units) : null;
@@ -305,7 +268,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
   }
   return (
     <>
-      {!embedded && <PageTitle title={title} back={editId ? `/requests/${editId}` : "/action"} />}
+      {!embedded && <PageTitle title={title} back={editId ? `/requests/${editId}` : "/leave"} />}
       <div className="mx-auto flex max-w-xl md:max-w-3xl flex-col gap-4 p-page">
         {done ? (
           <SectionCard className="bg-success-soft">
@@ -349,7 +312,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             {error && <Banner>{error}</Banner>}
             {existing.data?.state === "returned" && <Banner tone="warning">Your approver returned this request. Change what they asked for and send it again.</Banner>}
-            <div>
+            {!initialType && <div>
               <label htmlFor="leave-type" className="mb-1.5 block text-body-md font-medium text-text-secondary">
                 Leave type
               </label>
@@ -372,45 +335,58 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
                 })}
               </select>
               {errors.leave_type_id && <p className="mt-1 text-body-sm text-error">{errors.leave_type_id}</p>}
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+            </div>}
+            {halfDay && !mixed && (
+              <SlotPicker
+                legend="How long?"
+                value={half ? "AM" : "FULL"}
+                options={[
+                  { value: "FULL", label: "Full day" },
+                  { value: "AM", label: "Half day" },
+                ]}
+                onChange={(s) => {
+                  setStartSlot(s);
+                  setEndSlot("FULL");
+                  if (s !== "FULL") setEnd(start);
+                }}
+              />
+            )}
+            <div className={cx("grid gap-3", !half && "grid-cols-2")}>
               <TextField
-                label="From"
+                label={half ? "Date" : "From"}
                 type="date"
                 value={start}
                 onChange={(e) => {
                   setStart(e.target.value);
-                  if (end < e.target.value) setEnd(e.target.value);
+                  if (half || end < e.target.value) setEnd(e.target.value);
                 }}
                 error={errors.start_date}
               />
-              <TextField label="To" type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} error={errors.end_date} />
+              {!half && <TextField label="To" type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} error={errors.end_date} />}
             </div>
-            {halfDay &&
-              datesOk &&
-              (single ? (
-                <SlotPicker legend="Day" value={slots.start} options={slotOptions(true, "start", true)} onChange={(s) => setStartSlot(s)} />
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <SlotPicker legend={`First day (${dayLabel(start)})`} value={slots.start} options={slotOptions(false, "start", true)} onChange={setStartSlot} />
-                  <SlotPicker legend={`Last day (${dayLabel(end)})`} value={slots.end} options={slotOptions(false, "end", true)} onChange={setEndSlot} />
-                </div>
-              ))}
+            {half && <SlotPicker legend="Which half?" value={slots.start} options={slotOptions(true, "start", true).filter((o) => o.value !== "FULL")} onChange={setStartSlot} />}
+            {/* Only when an older request mixes full and half days. */}
+            {mixed && datesOk && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SlotPicker legend={`First day (${dayLabel(start)})`} value={slots.start} options={slotOptions(false, "start", true)} onChange={setStartSlot} />
+                <SlotPicker legend={`Last day (${dayLabel(end)})`} value={slots.end} options={slotOptions(false, "end", true)} onChange={setEndSlot} />
+              </div>
+            )}
             <TextArea label="Reason" value={reason} onChange={setReason} error={errors.reason} />
             {kept && !file ? (
               <div className="flex items-center justify-between rounded-input border border-rim bg-white px-4 py-3">
-                <span className="text-body-md">Supporting document attached</span>
+                <span className="text-body-md">{medical ? "Medical certificate added" : "Document added"}</span>
                 <Button variant="text" type="button" onClick={() => setKept(null)}>
                   Replace
                 </Button>
               </div>
             ) : (
               <FilePicker
-                label={type?.requires_attachment ? "Supporting document" : "Supporting document (optional)"}
+                label={medical ? "Medical certificate" : proof ? "Supporting document" : "Document (optional)"}
                 cls={attachmentClass(type)}
                 file={file}
                 error={fileProblem ?? errors.attachment}
-                hint={type?.attachment_class === "medical" ? "Medical certificate: PDF, JPG or PNG up to 5 MB. Only HR sees it." : "PDF, JPG or PNG up to 5 MB."}
+                hint={medical ? "Photo or PDF of the doctor's certificate. Only HR sees it." : "Photo or PDF, up to 5 MB."}
                 onChange={(f, p) => {
                   setFile(f);
                   setFileProblem(p);
@@ -433,15 +409,6 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
                     <>
                       <p className="text-title-md font-semibold">{daysLabel(preview.units)} of leave</p>
                       <p className="text-body-sm text-text-secondary">Holidays and weekly offs are not counted.</p>
-                      {preview.days && preview.days.length > 0 && (
-                        <ul className="mt-2 text-body-md">
-                          {preview.days.map((d) => (
-                            <li key={d.day}>
-                              {dayLabel(d.day)} — {SLOT_LABEL[d.slot]}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
                       {after != null && <p className={cx("mt-2 font-semibold", after < 0 ? "text-error" : "text-text")}>Balance after: {daysLabel(after)}</p>}
                       {(preview.attendance_conflicts ?? 0) > 0 && (
                         <p className="mt-2 text-body-md text-warning">You already have attendance on {preview.attendance_conflicts} of these days. HR will need to resolve it before approving.</p>
@@ -452,7 +419,7 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
               </SectionCard>
             )}
             <p className="text-body-sm text-text-secondary">
-              {isAdmin ? "As Admin, your leave is approved straight away. You can revoke it later with a reason." : "You can edit it until your approver opens it."}
+              {isAdmin ? "As Admin, your leave is approved straight away." : "HR will approve it. You can change it until they open it."}
             </p>
             <Button type="submit" busy={busy} disabled={previewErrors.length > 0}>
               {editId ? "Save and send" : "Send request"}
@@ -463,88 +430,6 @@ export function LeaveApply({ editId, now = new Date(), embedded = false }: { edi
               </Button>
             )}
           </form>
-        )}
-      </div>
-    </>
-  );
-}
-
-/* ───────────────────────── Holidays ───────────────────────── */
-
-export function HolidayCalendar({ initialYear, now = new Date(), embedded = false }: { initialYear?: number; now?: Date; embedded?: boolean }) {
-  const { context } = useSession();
-  const today = todayIn(context?.org.timezone ?? "Asia/Kolkata", now);
-  const [year, setYear] = useState(initialYear ?? Number(today.slice(0, 4)));
-  const data = useRpc<HolidayYear>("list_holidays", { p_year: year });
-  const split = data.data ? splitHolidays(data.data.holidays, today) : null;
-
-  const list = (title: string, items: HolidayYear["holidays"]) =>
-    items.length > 0 && (
-      <section aria-label={title} className="flex flex-col gap-2">
-        <h2 className="text-title-md font-semibold">{title}</h2>
-        <ul className="flex flex-col gap-2">
-          {items.map((h) => (
-            <li key={h.id} className="flex items-center gap-3 panel p-3">
-              <span aria-hidden className="grid min-h-[52px] min-w-[48px] shrink-0 place-content-center rounded-xl border border-[#f3dccb] bg-salary-card text-center text-[11px] font-semibold uppercase leading-tight text-salary-action">
-                <b className="block text-[19px] font-bold text-text">{Number(h.date.slice(8, 10))}</b>
-                {new Date(`${h.date}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{h.name}</p>
-                <p className="text-body-md text-text-secondary">
-                  {dayLabel(h.date)}
-                  {h.office_name ? ` · ${h.office_name} only` : ""}
-                </p>
-              </div>
-              {h.date === today && <StatusChip label="Today" tone="success" />}
-            </li>
-          ))}
-        </ul>
-      </section>
-    );
-
-  return (
-    <>
-      {!embedded && <PageTitle title="Holiday calendar" back="/action" />}
-      <div className="mx-auto flex max-w-xl md:max-w-3xl lg:max-w-none flex-col gap-4 p-page">
-        <div className="flex items-center justify-between">
-          <Button variant="text" onClick={() => setYear(year - 1)} aria-label="Previous year">
-            ‹ {year - 1}
-          </Button>
-          <p className="text-title-md font-semibold" aria-live="polite">
-            {year}
-          </p>
-          <Button variant="text" onClick={() => setYear(year + 1)} aria-label="Next year">
-            {year + 1} ›
-          </Button>
-        </div>
-        {data.error ? (
-          <ErrorState message={msg(data.error, "Could not load holidays.")} onRetry={() => data.mutate()} />
-        ) : !data.data || !split ? (
-          <LoadingState />
-        ) : (
-          <>
-            <SectionCard className="bg-holiday-card">
-              <p className="text-title-md font-semibold">
-                {data.data.published_count} holiday{data.data.published_count === 1 ? "" : "s"} in {year}
-              </p>
-              <p className="text-body-md text-text-secondary">No attendance or leave is needed on published holidays.</p>
-              <p className="mt-1 text-body-md text-text-secondary">Saturdays: {satLabel(data.data.saturday_off_weeks ?? 0)}.</p>
-              {data.data.can_manage && (
-                <Link href="/admin/leave-policies?tab=holidays" className="mt-2 inline-flex min-h-12 items-center font-semibold text-primary">
-                  Manage holidays
-                </Link>
-              )}
-            </SectionCard>
-            {split.upcoming.length + split.past.length === 0 ? (
-              <EmptyState art="celebration" title="No holidays published for this year" />
-            ) : (
-              <>
-                {list("Upcoming", split.upcoming)}
-                {list("Past", split.past)}
-              </>
-            )}
-          </>
         )}
       </div>
     </>
