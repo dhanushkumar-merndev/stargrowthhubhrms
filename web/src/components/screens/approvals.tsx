@@ -10,12 +10,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, rpc } from "@/lib/api";
-import { clock } from "@/lib/attendance";
+import { clock, dayLabel } from "@/lib/attendance";
 import { fetchFile } from "@/lib/files";
 import { SLOT_LABEL, daysLabel } from "@/lib/leave";
-import type { OrgStructure } from "@/lib/people";
+import { type OrgStructure, money } from "@/lib/people";
 import { ago } from "@/lib/push";
-import { type Decision, type RequestDetail, type ReviewFile, type ReviewRow, KIND_ART, QUICK_REASONS, REVIEW_GROUPS, asksToTakeBack, confirmsFirst, groupOf, payloadRows, reasonError, requestDates, requestTitle, stateOf } from "@/lib/requests";
+import { type Decision, type RequestDetail, type ReviewFile, type ReviewRow, KIND_ART, QUICK_REASONS, REVIEW_GROUPS, asksToTakeBack, chipOf, confirmsFirst, groupOf, payloadRows, reasonError, requestDates, requestTitle } from "@/lib/requests";
 import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useQueryState } from "@/lib/url-state";
@@ -41,6 +41,7 @@ function sendDecision(r: ReviewRow, decision: Decision, reason: string) {
 
 /** The line that matters most: the dates, or the clock times asked for. */
 function when(r: ReviewRow, tz: string): string {
+  if (r.expense) return `${money(r.expense.amount)} · ${dayLabel(r.expense.spent_on)}`;
   const p = r.payload ?? {};
   const at = (k: string) => (typeof p[k] === "string" ? clock(p[k] as string, tz) : null);
   const day = requestDates(r);
@@ -61,6 +62,7 @@ function facts(r: ReviewRow): string[] {
     out.push(slot === "AM" || slot === "PM" ? `Half day, ${SLOT_LABEL[slot].toLowerCase()}` : daysLabel(r.units));
     if (r.balance_left != null) out.push(`${daysLabel(r.balance_left)} left`);
   }
+  if (r.expense) out.push(r.expense.category_label);
   if (r.edited) out.push("Edited after sending");
   return out;
 }
@@ -116,7 +118,7 @@ function FileTile({ file, title, quiet, onOpen }: { file: ReviewFile; title: str
 function Files({ r }: { r: ReviewRow }) {
   const [open, setOpen] = useState<number | null>(null);
   const files = r.files ?? [];
-  const name = r.medical ? "medical certificate" : r.kind === "outdoor" ? "photo" : "file";
+  const name = r.medical ? "medical certificate" : r.kind === "outdoor" ? "photo" : r.kind === "expense" ? "bill" : "file";
   const title = (i: number) => (files.length > 1 ? `${name} ${i + 1}` : name);
   if (!files.length) return r.proof_missing ? <Banner tone="warning">{r.medical ? "No medical certificate was added." : "No document was added."}</Banner> : null;
   return (
@@ -132,8 +134,8 @@ function Files({ r }: { r: ReviewRow }) {
 const hrefOf = (r: ReviewRow) => (r.kind === "outdoor" ? "/attendance/outdoor" : r.kind === "punch_fix" ? "/attendance/fixes" : `/approvals/${r.id}`);
 
 /** One request, with everything needed to decide on it. */
-function ApprovalCard({ r, tz, problem, busy, link = true, onApprove, onReject }: { r: ReviewRow; tz: string; problem?: string; busy?: boolean; link?: boolean; onApprove: () => void; onReject: () => void }) {
-  const s = stateOf(r.state);
+function ApprovalCard({ r, tz, problem, busy, link = true, onApprove, onReject, onPaid }: { r: ReviewRow; tz: string; problem?: string; busy?: boolean; link?: boolean; onApprove: () => void; onReject: () => void; onPaid?: () => void }) {
+  const s = chipOf(r);
   const art = KIND_ART[r.kind] ?? { tile: "bg-approvals-card", art: "assignment" };
   const waiting = ["submitted", "under_review", "withdrawal_pending", "cancellation_pending"].includes(r.state);
   const back = asksToTakeBack(r.state);
@@ -198,6 +200,11 @@ function ApprovalCard({ r, tz, problem, busy, link = true, onApprove, onReject }
       )}
       {!waiting && r.decision_note && <p className="text-body-md text-text-secondary">Reason: {r.decision_note}</p>}
       {problem && <Banner>{problem}</Banner>}
+      {onPaid && r.expense && r.state === "approved" && !r.expense.paid_at && (
+        <Button className="mt-auto" busy={busy} onClick={onPaid} aria-label={`Mark ${money(r.expense.amount)} for ${r.employee.name} as paid`}>
+          <Glyph name="check" size={19} /> Mark as paid
+        </Button>
+      )}
 
       {waiting &&
         (r.can_decide === false ? (
@@ -268,17 +275,19 @@ function RejectSheet({ r, initial = "", onClose, onSend }: { r: ReviewRow; initi
 }
 
 /** Money and bank changes: one more look before it is final. */
-function ConfirmSheet({ r, tz, onClose, onSend }: { r: ReviewRow; tz: string; onClose: () => void; onSend: () => void }) {
+function ConfirmSheet({ r, tz, pay, onClose, onSend }: { r: ReviewRow; tz: string; pay?: boolean; onClose: () => void; onSend: () => void }) {
+  const title = r.expense ? `${pay ? "Paid" : "Approve"} ${money(r.expense.amount)} ${pay ? "to" : "for"} ${r.employee.name}?` : `Approve for ${r.employee.name}?`;
   return (
-    <Sheet title={`Approve for ${r.employee.name}?`} onClose={onClose}>
+    <Sheet title={title} onClose={onClose}>
       <div className="flex flex-col gap-4">
+        {pay && <p className="text-body-md text-text-secondary">{r.employee.name.split(" ")[0]} is told that the money was sent. This cannot be undone.</p>}
         <div>
           <KeyValue k="Request" v={requestTitle(r)} />
           {payloadRows(r.payload ?? {}, tz).map((x) => (
             <KeyValue key={x.k} k={x.k} v={x.v} />
           ))}
         </div>
-        <Button onClick={onSend}>Yes, approve</Button>
+        <Button onClick={onSend}>{pay ? "Yes, it is paid" : "Yes, approve"}</Button>
       </div>
     </Sheet>
   );
@@ -310,12 +319,15 @@ const doneText = (r: ReviewRow, d: Decision) => `${asksToTakeBack(r.state) && d 
 
 interface CenterSummary {
   waiting: number;
+  /** Approved expenses to pay; only for Admin. */
+  to_pay?: { count: number; amount: number } | null;
   by_group?: Record<string, number>;
 }
 const RESULTS = [
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Not approved" },
   { value: "cancelled", label: "Cancelled" },
+  { value: "unpaid", label: "Expenses to pay" },
 ];
 const NO_FILTER = { search: "", from: "", to: "", department: "", result: "" };
 type Filter = typeof NO_FILTER;
@@ -366,6 +378,7 @@ export function Approvals() {
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(0);
   const [failed, setFailed] = useState<Record<string, { text: string; reason: string }>>({});
+  const [paying, setPaying] = useState<ReviewRow | null>(null);
   const [toast, setToast] = useState<{ n: number; text: string } | null>(null);
   const last = useRef(0);
   const list = useRef<HTMLUListElement>(null);
@@ -407,6 +420,18 @@ export function Approvals() {
     }
   };
   const deciding = useDeciding((r, d, reason) => void send(r, d, reason), tz);
+  const pay = async (r: ReviewRow) => {
+    setPaying(null);
+    setFailed((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== r.id)));
+    try {
+      await rpc("mark_expense_paid", { p_request_id: r.id });
+      setToast({ n: Date.now(), text: `Paid · ${r.employee.name}` });
+      await Promise.all([summary.mutate(), paged.reload()]);
+    } catch (e) {
+      setFailed((f) => ({ ...f, [r.id]: { text: msg(e, "Could not save it."), reason: "" } }));
+    }
+  };
+  const toPay = summary.data?.to_pay;
   // The second tap of a double tap must not approve the next card.
   const calm = (fn: () => void) => () => {
     if (Date.now() - last.current > 350) fn();
@@ -428,7 +453,11 @@ export function Approvals() {
       <div className="mx-auto flex max-w-xl flex-col gap-4 px-page pb-28 md:max-w-3xl lg:max-w-none">
         <div role="tablist" aria-label="Approvals" className="grid grid-cols-2 gap-1 rounded-[15px] bg-sunken p-1 md:w-80">
           {([["waiting", "Waiting"], ["done", "Done"]] as const).map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={(id === "done") === done} onClick={() => setTab(id)} className={cx("press flex min-h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold", (id === "done") === done ? "bg-surface text-text shadow-card" : "text-text-secondary")}>
+            <button key={id} type="button" role="tab" aria-selected={(id === "done") === done}
+              onClick={() => {
+                setTab(id);
+                if (id === "waiting") setFilter((f) => ({ ...f, result: "" }));
+              }} className={cx("press flex min-h-11 items-center justify-center gap-2 rounded-[12px] text-[15px] font-semibold", (id === "done") === done ? "bg-surface text-text shadow-card" : "text-text-secondary")}>
               {label}
               {id === "waiting" && waiting > 0 && <span className="min-w-6 rounded-full bg-primary px-1.5 py-0.5 text-center text-[12px] leading-tight text-white">{waiting}</span>}
             </button>
@@ -445,9 +474,26 @@ export function Approvals() {
             );
           })}
         </div>
+        {!done && !!toPay?.count && (!group || group === "expenses") && (
+          <button
+            type="button"
+            onClick={() => {
+              setGroup("expenses");
+              setFilter({ ...NO_FILTER, result: "unpaid" });
+              setTab("done");
+            }}
+            className="press panel flex min-h-14 items-center gap-3 px-4 py-3 text-left hover:border-rim"
+          >
+            <Art name="receipt_long" size={22} />
+            <span className="min-w-0 flex-1 text-[15px] font-semibold">
+              {toPay.count} approved {toPay.count === 1 ? "expense" : "expenses"} to pay · {money(toPay.amount)}
+            </span>
+            <Glyph name="chevron_right" size={20} />
+          </button>
+        )}
         {active > 0 && (
           <div className="flex items-center justify-between gap-3 text-body-md text-text-secondary">
-            <span>{filter.search ? `Showing “${filter.search}”` : "Showing some requests only"}</span>
+            <span>{filter.search ? `Showing “${filter.search}”` : done && filter.result === "unpaid" ? "Showing expenses to pay" : "Showing some requests only"}</span>
             <button type="button" onClick={() => setFilter(NO_FILTER)} className="min-h-10 font-semibold text-primary">
               Show all
             </button>
@@ -464,7 +510,7 @@ export function Approvals() {
           <ul ref={list} aria-label={done ? "Decided requests" : "Waiting requests"} className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {rows.map((r) => (
               <li key={r.id}>
-                <ApprovalCard r={r} tz={tz} problem={failed[r.id]?.text} onApprove={calm(() => deciding.approve(r))} onReject={() => deciding.reject(r, failed[r.id]?.reason)} />
+                <ApprovalCard r={r} tz={tz} problem={failed[r.id]?.text} onApprove={calm(() => deciding.approve(r))} onReject={() => deciding.reject(r, failed[r.id]?.reason)} onPaid={c.isAdmin ? () => setPaying(r) : undefined} />
               </li>
             ))}
           </ul>
@@ -477,6 +523,7 @@ export function Approvals() {
         )}
       </div>
       {deciding.sheet}
+      {paying && <ConfirmSheet r={paying} tz={tz} pay onClose={() => setPaying(null)} onSend={() => void pay(paying)} />}
       {filtering && (
         <FilterSheet
           value={filter}
@@ -511,6 +558,18 @@ export function ApprovalDetail({ id }: { id: string }) {
   const [problem, setProblem] = useState<{ text: string; reason: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [assigning, setAssigning] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const pay = (r: ReviewRow) => {
+    setPaying(false);
+    setBusy(true);
+    setProblem(null);
+    rpc("mark_expense_paid", { p_request_id: r.id })
+      .then(() => setNotice(`Paid · ${r.employee.name}`))
+      .catch((e) => setProblem({ text: msg(e, "Could not save it."), reason: "" }))
+      .then(() => q.mutate())
+      .catch(() => undefined)
+      .finally(() => setBusy(false));
+  };
   const deciding = useDeciding((r, d, reason) => {
     setBusy(true);
     setProblem(null);
@@ -534,10 +593,10 @@ export function ApprovalDetail({ id }: { id: string }) {
       ) : (
         <div className="mx-auto flex max-w-xl flex-col gap-4 px-page pb-28 md:max-w-2xl">
           {notice && <Banner tone="success">{notice}</Banner>}
-          <ApprovalCard r={r} tz={tz} link={false} busy={busy} problem={problem?.text} onApprove={() => deciding.approve(r)} onReject={() => deciding.reject(r, problem?.reason)} />
+          <ApprovalCard r={r} tz={tz} link={false} busy={busy} problem={problem?.text} onApprove={() => deciding.approve(r)} onReject={() => deciding.reject(r, problem?.reason)} onPaid={c.isAdmin ? () => setPaying(true) : undefined} />
           {Array.isArray(r.payload?.days) && (r.payload.days as unknown[]).length > 1 && <Details r={r} timeZone={tz} />}
           <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
-          {c.isAdmin && waiting && (
+          {c.isAdmin && waiting && r.kind !== "expense" && (
             <Button variant="text" onClick={() => setAssigning(true)}>
               Give it to someone else
             </Button>
@@ -545,6 +604,7 @@ export function ApprovalDetail({ id }: { id: string }) {
         </div>
       )}
       {deciding.sheet}
+      {r && paying && <ConfirmSheet r={r} tz={tz} pay onClose={() => setPaying(false)} onSend={() => pay(r)} />}
       {r && assigning && (
         <ReassignSheet
           current={r.reviewer?.id ?? null}

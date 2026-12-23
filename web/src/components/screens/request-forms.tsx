@@ -11,8 +11,10 @@ import { localHm } from "@/lib/archive";
 import { useRpc } from "@/lib/use-rpc";
 import { ApiError, newOperationId, rpc } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import { type RequestDetail, currentPayload, payloadText } from "@/lib/requests";
-import { Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard, TextField } from "../ui";
+import { EXPENSE_FOR, type RequestDetail, currentPayload, payloadText } from "@/lib/requests";
+import { acceptAttr, fileError, sizeLabel, uploadFile } from "@/lib/files";
+import { Glyph } from "../glyphs";
+import { Art, Banner, Button, ErrorState, LoadingState, PageTitle, SectionCard, TextField, cx } from "../ui";
 
 /** Same operation id across retries after a network error (idempotent save),
  * a new one once the server has answered. */
@@ -31,6 +33,7 @@ interface Editing {
   id: string;
   version: number;
   text: (key: string) => string;
+  payload: Record<string, unknown>;
 }
 
 /** Loads the request to change, then draws the form with its values. */
@@ -41,7 +44,7 @@ function WithRequest({ editId, title, children }: { editId?: string; title: stri
   if (q.error) return <><PageTitle title={title} back={back} /><ErrorState message={q.error.message || "Could not load this request."} onRetry={() => void q.mutate()} /></>;
   if (!q.data) return <><PageTitle title={title} back={back} /><LoadingState /></>;
   const p = currentPayload(q.data);
-  return <>{children({ id: editId, version: q.data.version, text: (k) => payloadText(p, k) ?? "" })}</>;
+  return <>{children({ id: editId, version: q.data.version, text: (k) => payloadText(p, k) ?? "", payload: p })}</>;
 }
 
 const hm = (iso: string, tz: string) => (iso ? localHm(iso, tz) : "");
@@ -67,11 +70,11 @@ function Done({ title, body, date }: { title: string; body: string; date?: strin
   );
 }
 
-function ReasonField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error?: string }) {
+function ReasonField({ value, onChange, error, label = "Reason" }: { value: string; onChange: (v: string) => void; error?: string; label?: string }) {
   return (
     <div>
       <label htmlFor="reason" className="mb-1.5 block text-body-md font-medium text-text-secondary">
-        Reason
+        {label}
       </label>
       <textarea
         id="reason"
@@ -367,6 +370,164 @@ function Permission({ initialDate, now = new Date(), embedded = false, edit }: {
             <ReasonField value={f.reason} onChange={(reason) => setF({ ...f, reason })} error={errors.reason} />
             <Button type="submit" busy={busy}>
               Send to HR
+            </Button>
+          </form>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* ───────────────────────── work expense ───────────────────────── */
+
+const MAX_BILLS = 5;
+const rupeeText = (v: string) => v.replace(/[₹,\s]/g, "");
+
+export function expenseErrors(f: { amount: string; category: string; date: string; details: string }): Record<string, string> {
+  const e: Record<string, string> = {};
+  const n = rupeeText(f.amount);
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(n) || Number(n) <= 0) e.amount = "Enter the amount in rupees.";
+  if (!f.category) e.category = "Choose what it is for.";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date)) e.spent_on = "Choose a date.";
+  if (f.details.trim().length < 3) e.details = "Say what it is for.";
+  return e;
+}
+
+/** Money spent, or needed, for work. Goes to Admin and never touches salary. */
+export function ExpenseForm({ editId, ...rest }: { now?: Date; embedded?: boolean; editId?: string }) {
+  return (
+    <WithRequest editId={editId} title="Expense">
+      {(edit) => <ExpenseFields {...rest} edit={edit} />}
+    </WithRequest>
+  );
+}
+
+/** One chosen bill. `id` is set once it is stored, so a retry does not send it twice. */
+interface Bill {
+  key: string;
+  name: string;
+  file?: File;
+  id?: string;
+}
+
+function ExpenseFields({ now = new Date(), embedded = false, edit }: { now?: Date; embedded?: boolean; edit?: Editing }) {
+  const { context } = useSession();
+  const tz = context?.org.timezone ?? "Asia/Kolkata";
+  const [f, setF] = useState({
+    amount: edit ? String(edit.payload.amount ?? "") : "",
+    category: edit?.text("category") ?? "",
+    date: edit?.text("spent_on") || todayIn(tz, now),
+    details: edit?.text("reason") ?? "",
+  });
+  const [bills, setBills] = useState<Bill[]>(() => (Array.isArray(edit?.payload.files) ? (edit.payload.files as string[]) : []).map((id, i) => ({ key: id, id, name: `Bill ${i + 1}` })));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const op = useOperation();
+
+  const add = (chosen: File[]) => {
+    const bad = chosen.map((x) => fileError(x, "correction_attachment")).find(Boolean);
+    const good = chosen.filter((x) => !fileError(x, "correction_attachment"));
+    const room = MAX_BILLS - bills.length;
+    setErrors((e) => ({ ...e, files: bad ?? (good.length > room ? `Add up to ${MAX_BILLS} files.` : "") }));
+    setBills((b) => b.concat(good.slice(0, room).map((file) => ({ key: newOperationId(), name: file.name, file }))));
+  };
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const v = expenseErrors(f);
+    setErrors(v);
+    setError(null);
+    if (Object.keys(v).length) return;
+    setBusy(true);
+    try {
+      const stored = await Promise.all(bills.map(async (b) => {
+        const id = b.id ?? (await uploadFile(b.file!, { cls: "correction_attachment" }));
+        if (!b.id) setBills((all) => all.map((x) => (x.key === b.key ? { ...x, id } : x)));
+        return id;
+      }));
+      await rpc("save_expense_request", {
+        p_request_id: edit?.id ?? null,
+        p_amount: Number(rupeeText(f.amount)),
+        p_category: f.category,
+        p_spent_on: f.date,
+        p_details: f.details.trim(),
+        p_files: stored,
+        p_expected_version: edit?.version ?? null,
+        p_operation_key: op.get(),
+      });
+      op.settle();
+      setDone(true);
+    } catch (x) {
+      op.settle(x);
+      if (x instanceof ApiError) {
+        setErrors(x.fieldErrors);
+        setError(x.message);
+      } else setError("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      {!embedded && <PageTitle title="Expense" back={edit ? `/requests/${edit.id}` : "/leave"} />}
+      <div className="mx-auto flex max-w-xl flex-col gap-4 p-page md:max-w-2xl">
+        {done ? (
+          <Done title="Request sent" body="You will be told when Admin approves it, and again when it is paid." />
+        ) : (
+          <form noValidate onSubmit={submit} className="flex flex-col gap-5">
+            {error && <Banner>{error}</Banner>}
+            <TextField label="Amount (₹)" inputMode="decimal" autoComplete="off" placeholder="0" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} error={errors.amount} />
+            <fieldset>
+              <legend className="mb-2 text-body-md font-medium text-text-secondary">What is it for?</legend>
+              <div className="flex flex-wrap gap-2">
+                {EXPENSE_FOR.map((x) => (
+                  <label key={x.id} className={cx("press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-4 text-body-md font-semibold has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary", f.category === x.id ? "border-primary bg-primary-soft text-primary" : "border-border bg-surface")}>
+                    <input type="radio" name="expense-for" className="sr-only" checked={f.category === x.id} onChange={() => setF({ ...f, category: x.id })} />
+                    <Art name={x.art} size={18} /> {x.label}
+                  </label>
+                ))}
+              </div>
+              {errors.category && <p className="mt-1 text-body-sm text-error">{errors.category}</p>}
+            </fieldset>
+            <TextField label="Date" type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} error={errors.spent_on} />
+            <ReasonField label="Details" value={f.details} onChange={(details) => setF({ ...f, details })} error={errors.details} />
+            <div>
+              <p className="mb-2 text-body-md font-medium text-text-secondary">Bill, payment screenshot or scanner (if you have it)</p>
+              {bills.length > 0 && (
+                <ul className="mb-2 flex flex-col gap-2">
+                  {bills.map((b) => (
+                    <li key={b.key} className="flex min-h-12 items-center gap-3 rounded-row border border-border bg-surface pl-3">
+                      <Art name="attach_file" size={18} />
+                      <span className="min-w-0 flex-1 truncate text-body-md">{b.name}{b.file ? ` · ${sizeLabel(b.file.size)}` : ""}</span>
+                      <button type="button" disabled={busy} onClick={() => setBills((all) => all.filter((x) => x.key !== b.key))} aria-label={`Remove ${b.name}`} className="press grid size-12 place-items-center text-text-secondary">
+                        <Glyph name="close" size={18} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {bills.length < MAX_BILLS && (
+                <label className="press flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-row border border-dashed border-rim bg-surface px-4 text-body-md font-semibold text-primary has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-primary">
+                  <Art name="camera" size={20} /> {bills.length ? "Add another" : "Add photos or PDF"}
+                  <input
+                    type="file"
+                    multiple
+                    aria-label="Add photos or PDF"
+                    accept={acceptAttr("correction_attachment")}
+                    className="sr-only"
+                    onChange={(e) => {
+                      const chosen = [...(e.currentTarget.files ?? [])];
+                      e.currentTarget.value = "";
+                      add(chosen);
+                    }}
+                  />
+                </label>
+              )}
+              <p className={cx("mt-1.5 text-body-sm", errors.files ? "text-error" : "text-text-secondary")}>{errors.files || `Up to ${MAX_BILLS} files.`}</p>
+            </div>
+            <Button type="submit" busy={busy}>
+              Send to Admin
             </Button>
           </form>
         )}

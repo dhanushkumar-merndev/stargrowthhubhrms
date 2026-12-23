@@ -3,6 +3,7 @@
 
 import type { Tone } from "@/components/ui";
 import { clock, dayLabel } from "./attendance";
+import { money } from "./people";
 
 export interface Person {
   id: string;
@@ -31,9 +32,29 @@ export interface RequestRow {
   submitted_at: string | null;
   created_at: string;
   updated_at: string;
+  /** Only on an expense. */
+  expense?: Expense | null;
   /** Only on rows of the approvals page. */
   reason?: string | null;
 }
+
+export interface Expense {
+  amount: number;
+  category: string;
+  category_label: string;
+  spent_on: string;
+  /** When Admin paid it back; null until then. */
+  paid_at: string | null;
+}
+
+/** What a work expense can be for (hrms.expense_category_label). */
+export const EXPENSE_FOR = [
+  { id: "shoot", label: "Outdoor shoot", art: "camera" },
+  { id: "subscription", label: "Subscription", art: "calendar" },
+  { id: "domain", label: "Domain or hosting", art: "smartphone" },
+  { id: "travel", label: "Travel", art: "tile_apply_leave" },
+  { id: "other", label: "Other work", art: "work" },
+] as const;
 
 export interface RequestEvent {
   action: string;
@@ -84,6 +105,7 @@ export const KIND_LABEL: Record<string, string> = {
   wfh: "Work from home",
   comp_off: "Comp-off",
   permission: "Permission",
+  expense: "Expense",
   outdoor: "Outdoor punch-in",
   punch_fix: "Punch fix",
   bank_details: "Salary account",
@@ -102,6 +124,7 @@ export const KIND_ART: Record<string, { tile: string; art: string }> = {
   wfh: { tile: "bg-people-card", art: "home" },
   comp_off: { tile: "bg-leave-card", art: "event_available" },
   permission: { tile: "bg-warning-soft", art: "schedule" },
+  expense: { tile: "bg-salary-card", art: "receipt_long" },
   bank_details: { tile: "bg-salary-card", art: "bank" },
   outdoor: { tile: "bg-attendance-card", art: "location_on" },
   punch_fix: { tile: "bg-attendance-card", art: "schedule" },
@@ -145,11 +168,17 @@ export function eventLabel(a: string): string {
   return EVENT_LABEL[a] ?? a.replace(/_/g, " ");
 }
 
+/** The status chip: an approved expense says whether the money was sent. */
+export function chipOf(r: Pick<RequestRow, "state" | "expense">): { label: string; tone: Tone } {
+  if (r.expense && r.state === "approved") return r.expense.paid_at ? { label: "Paid", tone: "success" } : { label: "To be paid", tone: "warning" };
+  return stateOf(r.state);
+}
+
 /** What the requester may do with their own request. */
 export function ownerActions(r: Pick<RequestRow, "kind" | "state">, isAdmin: boolean) {
   const editable = r.state === "draft" || r.state === "submitted" || r.state === "returned";
   return {
-    edit: editable && (r.kind === "leave" || r.kind === "correction" || r.kind === "wfh" || r.kind === "late_excuse" || r.kind === "comp_off" || r.kind === "permission"),
+    edit: editable && (r.kind === "leave" || r.kind === "correction" || r.kind === "wfh" || r.kind === "late_excuse" || r.kind === "comp_off" || r.kind === "permission" || r.kind === "expense"),
     editLabel: r.state === "returned" ? "Edit & resubmit" : "Edit",
     withdraw: editable || r.state === "under_review",
     /** Under review the approver has to accept a withdrawal. */
@@ -172,6 +201,8 @@ export function editHref(r: Pick<RequestRow, "kind" | "id">): string | null {
       return `/requests/new/comp-off?edit=${r.id}`;
     case "permission":
       return `/requests/new/permission?edit=${r.id}`;
+    case "expense":
+      return `/requests/new/expense?edit=${r.id}`;
     case "correction":
       return `/corrections/new?edit=${r.id}`;
     default:
@@ -207,6 +238,7 @@ export const MY_KINDS = [
   { id: "", label: "All" },
   { id: "leave", label: "Leave" },
   { id: "permission", label: "Permission" },
+  { id: "expense", label: "Expenses" },
   { id: "wfh", label: "Work from home" },
   { id: "correction", label: "Punch fixes" },
   { id: "late_excuse", label: "Late" },
@@ -235,6 +267,7 @@ export const REVIEW_GROUPS = [
   { id: "", label: "All" },
   { id: "time_off", label: "Time off" },
   { id: "attendance", label: "Attendance" },
+  { id: "expenses", label: "Expenses" },
   { id: "people_pay", label: "People & pay" },
 ] as const;
 export type ReviewGroup = Exclude<(typeof REVIEW_GROUPS)[number]["id"], "">;
@@ -242,6 +275,7 @@ export type ReviewGroup = Exclude<(typeof REVIEW_GROUPS)[number]["id"], "">;
 export function groupOf(kind: string): ReviewGroup {
   if (kind === "leave" || kind === "permission" || kind === "comp_off") return "time_off";
   if (kind === "late_excuse" || kind === "correction" || kind === "wfh" || kind === "outdoor" || kind === "punch_fix") return "attendance";
+  if (kind === "expense") return "expenses";
   return "people_pay";
 }
 
@@ -249,6 +283,7 @@ export function groupOf(kind: string): ReviewGroup {
 export const QUICK_REASONS: Record<ReviewGroup, string[]> = {
   time_off: ["Too many people are off that day", "Please choose another day", "Tell us a little more"],
   attendance: ["The times do not match our record", "The photo is not clear", "Tell us a little more"],
+  expenses: ["Please add the bill", "The amount does not match the bill", "Not approved for this month"],
   people_pay: ["The details do not match the proof", "The proof is not clear"],
 };
 
@@ -256,7 +291,7 @@ export const QUICK_REASONS: Record<ReviewGroup, string[]> = {
 export const asksToTakeBack = (state: string) => state === "withdrawal_pending" || state === "cancellation_pending";
 
 /** Money and bank changes ask once more before they are approved. */
-export const confirmsFirst = (r: Pick<RequestRow, "kind" | "state">) => !asksToTakeBack(r.state) && ["bank_details", "salary_change", "payslip_publish"].includes(r.kind);
+export const confirmsFirst = (r: Pick<RequestRow, "kind" | "state">) => !asksToTakeBack(r.state) && ["expense", "bank_details", "salary_change", "payslip_publish"].includes(r.kind);
 
 export interface ReviewFile {
   id: string;
@@ -309,6 +344,9 @@ export function stamp(iso: string | null | undefined, timeZone: string): string 
 }
 
 const FIELD_LABEL: Record<string, string> = {
+  amount: "Amount",
+  category: "For",
+  spent_on: "Date",
   shift_date: "Day",
   from_at: "From",
   to_at: "To",
@@ -338,7 +376,10 @@ export function payloadRows(p: Record<string, unknown>, timeZone: string): { k: 
     if (HIDDEN.has(key) || raw == null || raw === "" || typeof raw === "object") continue;
     const label = FIELD_LABEL[key] ?? key.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
     let v = String(raw);
-    if (key.endsWith("_at") && typeof raw === "string") v = stamp(raw, timeZone);
+    if (key === "amount") v = money(v);
+    else if (key === "category") v = EXPENSE_FOR.find((x) => x.id === raw)?.label ?? v;
+    else if (key === "spent_on") v = dayLabel(v);
+    else if (key.endsWith("_at") && typeof raw === "string") v = stamp(raw, timeZone);
     else if ((key.endsWith("_date") || key === "date_of_birth") && /^\d{4}-\d{2}-\d{2}$/.test(v)) v = dayLabel(v);
     else if (typeof raw === "boolean") v = raw ? "Yes" : "No";
     out.push({ k: label, v });

@@ -15,6 +15,7 @@ const MINE = [
   ["Apply for leave", "/leave?tab=apply"],
   ["My requests", "/leave?tab=history"],
   ["Permission", "/leave?ask=permission"],
+  ["Expense", "/leave?ask=expense"],
   ["Work from home", "/leave?ask=wfh"],
   ["Daily report", "/work"],
   ["My profile", "/profile"],

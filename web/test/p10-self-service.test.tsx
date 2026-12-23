@@ -573,6 +573,6 @@ describe("comp-off request", () => {
     expect(editHref({ kind: "comp_off", id: "r9" })).toBe("/requests/new/comp-off?edit=r9");
     expect(ownerActions({ kind: "comp_off", state: "submitted" }, false).edit).toBe(true);
     expect(ownerActions({ kind: "comp_off", state: "approved" }, false).cancel).toBe(false);
-    expect(askTiles([], undefined).map((t) => t.id)).toEqual(["permission", "wfh", "comp_off"]);
+    expect(askTiles([], undefined).map((t) => t.id)).toEqual(["permission", "expense", "wfh", "comp_off"]);
   });
 });

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApprovalDetail, Approvals } from "@/components/screens/approvals";
+import { ExpenseForm } from "@/components/screens/request-forms";
 import { MyRequestDetail, MyRequests } from "@/components/screens/requests";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
@@ -14,7 +15,10 @@ function wrap(ui: React.ReactNode) {
     </SWRConfig>,
   );
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, "", "/"); // the tab and the group live in the address bar
+});
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const row = (i: number, over: Record<string, unknown> = {}) => ({
@@ -313,6 +317,73 @@ describe("Approvals", () => {
     await userEvent.click(screen.getByRole("button", { name: "Show" }));
     await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ p_kind: "attendance", p_state: "completed", p_search: "ravi" }));
     expect(screen.getByText("Showing “ravi”")).toBeInTheDocument();
+  });
+});
+
+const EXPENSE = { kind: "expense", leave_type: null, start_date: null, end_date: null, units: null, balance_left: null, reason: "Props", payload: { amount: 4500, category: "shoot", spent_on: "2026-11-18" }, expense: { amount: 4500, category: "shoot", category_label: "Outdoor shoot", spent_on: "2026-11-18", paid_at: null } };
+describe("Expenses in approvals", () => {
+  it("HR sees one waiting for Admin, without buttons", async () => {
+    mockFetch({ ...session("hr"), "/rpc/request_center_summary": () => ok({ waiting: 0, by_group: { expenses: 1 } }), "/rpc/list_request_center": () => ok([card(1, { ...EXPENSE, can_decide: false })]) });
+    wrap(<Approvals />);
+    expect(await screen.findByRole("article", { name: "Ravi Kumar, Expense" })).toHaveTextContent("₹4,500");
+    expect(screen.getByText("Waiting for Admin")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Approve|Reject|Mark)/ })).not.toBeInTheDocument();
+  });
+
+  it("Admin finds what is to be paid and marks it paid after one more look", async () => {
+    let paid = false;
+    const calls = mockFetch({
+      ...session("admin"),
+      "/rpc/request_center_summary": () => ok({ waiting: 0, by_group: {}, to_pay: paid ? { count: 0, amount: 0 } : { count: 1, amount: 4500 } }),
+      "/rpc/list_request_center": (b) => ok((b as { p_state: string }).p_state === "unpaid" && !paid ? [card(1, { ...EXPENSE, state: "approved", can_decide: false })] : []),
+      "/rpc/mark_expense_paid": () => { paid = true; return ok({}); },
+    });
+    wrap(<Approvals />);
+    await userEvent.click(await screen.findByRole("button", { name: /1 approved expense to pay · ₹4,500/ }));
+    expect(await screen.findByText("To be paid")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Mark/ }));
+    expect(calls.some((c) => c.path === "/rpc/mark_expense_paid")).toBe(false);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Paid ₹4,500 to Ravi Kumar?" })).getByRole("button", { name: "Yes, it is paid" }));
+    await waitFor(() => expect(screen.queryByRole("article")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole("tab", { name: "Waiting" }));
+    expect(screen.queryByText("Showing expenses to pay")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/mark_expense_paid")!.body).toEqual({ p_request_id: "r1" });
+  });
+});
+
+describe("Expense form", () => {
+  const png = (name: string) => new File([new Uint8Array([1])], name, { type: "image/png" });
+  it("checks the fields, stores each bill once and sends the request to Admin", async () => {
+    let uploads = 0, saves = 0;
+    const calls = mockFetch({
+      ...session("employee"),
+      "/files": () => ok({ file_version_id: `v${++uploads}` }),
+      "/rpc/save_expense_request": () => (++saves === 1 ? fail(422, "VALIDATION_FAILED", "Please check the request.", { details: "Say more" }) : ok({})),
+    });
+    wrap(<ExpenseForm now={new Date("2026-11-18T06:00:00Z")} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Send to Admin" }));
+    expect(screen.getByText("Enter the amount in rupees.")).toBeInTheDocument();
+    expect(screen.getByText("Choose what it is for.")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Amount/), "4,500.50");
+    await userEvent.click(screen.getByRole("radio", { name: "Outdoor shoot" }));
+    await userEvent.type(screen.getByLabelText("Details"), "Props");
+    await userEvent.upload(screen.getByLabelText("Add photos or PDF"), [png("a.png"), png("b.png"), png("c.png")]);
+    await userEvent.click(screen.getByRole("button", { name: "Remove c.png" }));
+    await userEvent.click(screen.getByRole("button", { name: "Send to Admin" }));
+    expect(await screen.findByText("Say more")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Send to Admin" }));
+    expect(await screen.findByText("Request sent")).toBeInTheDocument();
+    expect(uploads).toBe(2);
+    expect(calls.filter((c) => c.path === "/rpc/save_expense_request").at(-1)!.body).toMatchObject({ p_request_id: null, p_amount: 4500.5, p_category: "shoot", p_spent_on: "2026-11-18", p_details: "Props", p_files: ["v1", "v2"] });
+  });
+  it("takes no more than five files", async () => {
+    mockFetch(session("employee"));
+    wrap(<ExpenseForm />);
+    await userEvent.upload(await screen.findByLabelText("Add photos or PDF"), Array.from({ length: 6 }, (_, i) => png(`${i}.png`)));
+    expect(screen.getByText("Add up to 5 files.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(5);
+    expect(screen.queryByLabelText("Add photos or PDF")).not.toBeInTheDocument();
   });
 });
 

@@ -379,7 +379,7 @@ describe("Leave & requests", () => {
     const tiles = within(screen.getByRole("radiogroup", { name: "What do you need?" })).getAllByRole("radio");
     await waitFor(() =>
       expect(tiles.map((t) => t.textContent)).toEqual([
-        "Casual Leave10.5 days left", "Medical leaveCertificate needed", "Half dayHalf a day's salary is cut", "Loss of PaySalary is cut", "PermissionA few hours · salary is cut", "Work from home", "Comp-offWorked on a day off",
+        "Casual Leave10.5 days left", "Medical leaveCertificate needed", "Half dayHalf a day's salary is cut", "Loss of PaySalary is cut", "PermissionA few hours · salary is cut", "ExpenseShoot, subscription, domain…", "Work from home", "Comp-offWorked on a day off",
       ]),
     );
     expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument();

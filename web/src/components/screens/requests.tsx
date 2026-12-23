@@ -30,8 +30,9 @@ import {
   requestTitle,
   returnReason,
   stamp,
-  stateOf,
+  chipOf,
 } from "@/lib/requests";
+import { money } from "@/lib/people";
 import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
@@ -45,7 +46,7 @@ const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ?
 /* ───────────────────────── shared pieces ───────────────────────── */
 
 function RequestCard({ r, href }: { r: RequestRow; href: string }) {
-  const s = stateOf(r.state);
+  const s = chipOf(r);
   const art = KIND_ART[r.kind] ?? { tile: "bg-approvals-card", art: "assignment" };
   return (
     <Link href={href} className="flex items-center gap-3 panel p-4 sm:p-card">
@@ -58,7 +59,7 @@ function RequestCard({ r, href }: { r: RequestRow; href: string }) {
           <StatusChip label={s.label} tone={s.tone} />
         </span>
         <span className="mt-0.5 block truncate text-body-md text-text-secondary">
-          {requestDates(r) || "No dates"}
+          {r.expense ? `${money(r.expense.amount)} · ${dayLabel(r.expense.spent_on)}` : requestDates(r) || "No dates"}
           {r.kind === "leave" && r.units != null ? ` · ${daysLabel(r.units)}` : ""}
           {r.edited ? " · edited" : ""}
         </span>
@@ -149,6 +150,27 @@ export function Timeline({ events, timeZone, ownerId }: { events: RequestEvent[]
   );
 }
 
+/** The bills and screenshots sent with an expense. */
+function Bills({ r }: { r: RequestDetail }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const files = currentPayload(r).files;
+  const ids = r.kind === "expense" && Array.isArray(files) ? (files as string[]) : [];
+  if (!ids.length) return null;
+  return (
+    <SectionCard>
+      <h2 className="mb-2 text-title-sm font-semibold">Bills</h2>
+      <div className="flex flex-wrap gap-2">
+        {ids.map((id, i) => (
+          <Button key={id} variant="outlined" onClick={() => setOpen(i)}>
+            <Art name="attach_file" size={18} /> Bill {i + 1}
+          </Button>
+        ))}
+      </div>
+      {open != null && <FileViewer versionId={ids[open]} title={`Bill ${open + 1}`} onClose={() => setOpen(null)} />}
+    </SectionCard>
+  );
+}
+
 /** The proof sent with a leave request. */
 function Proof({ r }: { r: RequestDetail }) {
   const [open, setOpen] = useState(false);
@@ -202,7 +224,7 @@ export function Details({ r, timeZone }: { r: RequestDetail; timeZone: string })
       )}
       {reason && (
         <div className="mt-3">
-          <p className="text-body-md text-text-secondary">Reason</p>
+          <p className="text-body-md text-text-secondary">{r.kind === "expense" ? "Details" : "Reason"}</p>
           <p className="text-body-lg">{reason}</p>
         </div>
       )}
@@ -211,7 +233,7 @@ export function Details({ r, timeZone }: { r: RequestDetail; timeZone: string })
 }
 
 function Header({ r }: { r: RequestDetail }) {
-  const s = stateOf(r.state);
+  const s = chipOf(r);
   return (
     <SectionCard>
       <p className="text-title-md font-semibold">{requestTitle(r)}</p>
@@ -421,6 +443,7 @@ export function MyRequestDetail({ id }: { id: string }) {
         {r.state === "withdrawal_pending" && <Banner tone="info">Your approver has to accept the withdrawal.</Banner>}
         {r.state === "cancellation_pending" && <Banner tone="info">Your approver has to approve the cancellation. The leave stays booked until then.</Banner>}
         <Proof r={r} />
+        <Bills r={r} />
         <Details r={r} timeZone={tz} />
         <Timeline events={r.events ?? []} timeZone={tz} ownerId={r.employee.id} />
         {(edit || a.withdraw || a.cancel) && (

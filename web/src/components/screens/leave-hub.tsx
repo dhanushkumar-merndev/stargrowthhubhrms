@@ -12,7 +12,7 @@ import { useRpc } from "@/lib/use-rpc";
 import { Glyph } from "../glyphs";
 import { Art, PageTitle, PillTabs, cx } from "../ui";
 import { LeaveApply, LeaveBalances } from "./leave";
-import { AttendanceRequestForm, PermissionForm } from "./request-forms";
+import { AttendanceRequestForm, ExpenseForm, PermissionForm } from "./request-forms";
 import { MyRequests } from "./requests";
 
 export const LEAVE_TABS = [
@@ -50,6 +50,7 @@ export function askTiles(types: LeaveType[], balances: Balances | undefined): As
     ...half,
     ...leave.filter((t) => unpaid.includes(t.id)),
     { id: "permission", label: "Permission", hint: "A few hours · salary is cut", art: "schedule" },
+    { id: "expense", label: "Expense", hint: "Shoot, subscription, domain…", art: "receipt_long" },
     { id: "wfh", label: "Work from home", hint: "", art: "home" },
     { id: "comp_off", label: "Comp-off", hint: "Worked on a day off", art: "event_available" },
   ];
@@ -94,6 +95,8 @@ function Apply({ initial }: { initial?: string }) {
           <h2 className="px-page pt-4 text-[19px] font-semibold tracking-[-0.03em]">{picked.label}</h2>
           {picked.id === "permission" ? (
             <PermissionForm embedded />
+          ) : picked.id === "expense" ? (
+            <ExpenseForm embedded />
           ) : picked.id === "wfh" || picked.id === "comp_off" ? (
             <AttendanceRequestForm kind={picked.id} embedded />
           ) : picked.id === "half" ? (
