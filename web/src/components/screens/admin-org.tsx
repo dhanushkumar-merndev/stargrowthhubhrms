@@ -31,13 +31,14 @@ import {
   storagePercent,
 } from "@/lib/admin";
 import { dayLabel, todayIn } from "@/lib/attendance";
-import type { EmployeeRow, OrgStructure } from "@/lib/people";
+import type { EmployeeRow, OrgStructure, Paged } from "@/lib/people";
 import { caps, roleLabel } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
-import { type Saved, Select, SheetForm, Toggle, activeOpts, useAction } from "../forms";
+import { type Saved, Select, SheetForm, Toggle, activeOpts, teamOpts, useAction } from "../forms";
+import { Glyph } from "../glyphs";
 import { withReauth } from "../reauth";
-import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, StatusChip, TextArea, TextField, cx } from "../ui";
+import { Art, Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 import { EmployeePicker } from "./payroll";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
@@ -559,21 +560,42 @@ function ShiftSheet({ others, shift, from, today, onClose, onSaved }: { others: 
   );
 }
 
-/* ───────────────────────── Teams & departments ───────────────────────── */
+/* ───────────────────────── Companies and their teams ───────────────────────── */
 
 type TeamRow = OrgStructure["teams"][number] & { manager?: { id: string; name: string } | null; member_count?: number; version?: number };
-type DeptRow = OrgStructure["departments"][number] & { version?: number };
+type DeptRow = OrgStructure["departments"][number];
+type Structure = Omit<OrgStructure, "teams"> & { teams: TeamRow[] };
 
-export function Teams({ initialSection = "teams", now = new Date() }: { initialSection?: "teams" | "departments"; now?: Date }) {
+const peopleCount = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
+
+function TeamLine({ team, onOpen }: { team: TeamRow; onOpen: () => void }) {
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className="press flex min-h-12 w-full items-center gap-3 rounded-row px-3 py-2 text-left hover:bg-background">
+        <span className="min-w-0 flex-1">
+          <span className={cx("block text-[15px] font-medium", !team.active && "text-text-secondary")}>{team.name}</span>
+          {team.manager && <span className="block text-body-sm text-text-secondary">Manager: {team.manager.name}</span>}
+        </span>
+        {team.active ? <span className="shrink-0 text-body-md text-text-secondary">{team.member_count ? peopleCount(team.member_count) : "Nobody yet"}</span> : <StatusChip label="Off" tone="neutral" />}
+        <Glyph name="chevron_right" size={18} className="text-text-secondary" />
+      </button>
+    </li>
+  );
+}
+
+/** Every company with its teams. A team opens its people, who can be moved together. */
+export function Companies({ now = new Date() }: { now?: Date }) {
   const { context } = useSession();
   const today = todayIn(context?.org.timezone ?? "Asia/Kolkata", now);
-  const q = useRpc<Omit<OrgStructure, "teams" | "departments"> & { teams: TeamRow[]; departments: DeptRow[] }>("list_org_structure", {});
-  const [section, setSection] = useState(initialSection);
-  const [team, setTeam] = useState<TeamRow | "new" | null>(null);
+  const q = useRpc<Structure>("list_org_structure", {});
+  const [open, setOpen] = useState<string | null>(null);
+  const [people, setPeople] = useState<TeamRow | null>(null);
+  const [team, setTeam] = useState<{ row: TeamRow | null; company?: string } | null>(null);
   const [mgr, setMgr] = useState<TeamRow | null>(null);
   const [dept, setDept] = useState<DeptRow | "new" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const done = (m: string) => async () => {
+    setPeople(null);
     setTeam(null);
     setMgr(null);
     setDept(null);
@@ -581,70 +603,174 @@ export function Teams({ initialSection = "teams", now = new Date() }: { initialS
     void q.mutate();
   };
   return (
-    <Loadable q={q} title="Teams">
-      {(s) => (
-        <Page
-          title="Teams"
-          action={
-            <Button variant="text" onClick={() => (section === "teams" ? setTeam("new") : setDept("new"))}>
-              Add
-            </Button>
-          }
-        >
-          <PillTabs
-            label="Section"
-            tabs={[
-              { id: "teams", label: "Teams" },
-              { id: "departments", label: "Departments" },
-            ]}
-            value={section}
-            onChange={setSection}
-          />
-          {notice && <Banner tone="success">{notice}</Banner>}
-          {section === "teams"
-            ? s.teams.map((t) => (
-                <SectionCard key={t.id}>
-                  <div className="mb-1 flex items-center gap-2">
-                    <h2 className="flex-1 text-title-sm font-semibold">{t.name}</h2>
-                    {!t.active && <StatusChip label="Inactive" tone="neutral" />}
-                  </div>
-                  <KeyValue k="Department" v={s.departments.find((d) => d.id === t.department_id)?.name ?? "—"} />
-                  <KeyValue k="Manager" v={t.manager?.name ?? "—"} />
-                  <KeyValue k="Members" v={String(t.member_count ?? 0)} />
-                  <div className="flex gap-4">
-                    <Button variant="text" onClick={() => setTeam(t)}>
-                      Edit
-                    </Button>
-                    <Button variant="text" onClick={() => setMgr(t)}>
-                      {t.manager ? "Change manager" : "Set manager"}
-                    </Button>
-                  </div>
-                </SectionCard>
-              ))
-            : s.departments.map((d) => (
-                <SectionCard key={d.id}>
-                  <div className="flex items-center gap-2">
-                    <h2 className="flex-1 text-title-sm font-semibold">{d.name}</h2>
-                    {!d.active && <StatusChip label="Inactive" tone="neutral" />}
-                    <Button variant="text" onClick={() => setDept(d)}>
-                      Edit
-                    </Button>
-                  </div>
-                  <p className="text-body-sm text-text-secondary">{s.teams.filter((t) => t.department_id === d.id).length} teams</p>
-                </SectionCard>
-              ))}
-          {team && <TeamSheet team={team === "new" ? null : team} departments={s.departments} onClose={() => setTeam(null)} onSaved={done("Team saved.")} />}
-          {mgr && <ManagerSheet team={mgr} today={today} onClose={() => setMgr(null)} onSaved={done("Manager set.")} />}
-          {dept && <DeptSheet dept={dept === "new" ? null : dept} onClose={() => setDept(null)} onSaved={done("Department saved.")} />}
-        </Page>
-      )}
+    <Loadable q={q} title="Companies">
+      {(s) => {
+        const old = s.teams.filter((t) => t.replaced && t.active);
+        const left = old.reduce((n, t) => n + (t.member_count ?? 0), 0);
+        const companies = s.departments.filter((d) => !d.replaced);
+        const loose = s.teams.filter((t) => !t.replaced && !companies.some((d) => d.id === t.department_id));
+        return (
+          <>
+            <PageTitle
+              title="Companies"
+              back="/action"
+              action={
+                <Button variant="text" onClick={() => setDept("new")}>
+                  Add
+                </Button>
+              }
+            />
+            <div className="mx-auto flex max-w-2xl flex-col gap-4 p-page lg:max-w-none">
+              {notice && <Banner tone="success">{notice}</Banner>}
+              {old.length > 0 && (
+                <section aria-label="Old teams" className="panel p-4 sm:p-5">
+                  <h2 className="text-title-sm font-semibold">{left ? `${peopleCount(left)} still in old teams` : "Old teams"}</h2>
+                  <p className="mt-1 text-body-md text-text-secondary">Open a team and move its people to their company. An old team switches off when it is empty.</p>
+                  <ul className="mt-2">
+                    {old.map((t) => (
+                      <TeamLine key={t.id} team={t} onOpen={() => setPeople(t)} />
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <div className="grid items-start gap-3 lg:grid-cols-2">
+                {companies.map((d) => {
+                  const teams = s.teams.filter((t) => t.department_id === d.id && !t.replaced);
+                  const n = teams.reduce((x, t) => x + (t.member_count ?? 0), 0);
+                  const shown = open === d.id;
+                  return (
+                    <section key={d.id} aria-label={d.name} className="panel overflow-hidden">
+                      <h2>
+                        <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? null : d.id)} className="press flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left sm:px-5">
+                          <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-primary-soft">
+                            <Art name="office" size={21} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[16px] font-semibold tracking-[-0.01em]">{d.name}</span>
+                            <span className="block text-body-sm text-text-secondary">
+                              {teams.filter((t) => t.active).length} teams · {peopleCount(n)}
+                            </span>
+                          </span>
+                          {!d.active && <StatusChip label="Off" tone="neutral" />}
+                          <Glyph name="expand_more" size={20} className={cx("text-text-secondary transition-transform", shown && "rotate-180")} />
+                        </button>
+                      </h2>
+                      {shown && (
+                        <div className="border-t border-border px-2 pb-2 pt-1">
+                          <ul>
+                            {teams.map((t) => (
+                              <TeamLine key={t.id} team={t} onOpen={() => setPeople(t)} />
+                            ))}
+                          </ul>
+                          <div className="flex gap-2 px-1">
+                            <Button variant="text" onClick={() => setTeam({ row: null, company: d.id })}>
+                              Add team
+                            </Button>
+                            <Button variant="text" onClick={() => setDept(d)}>
+                              Edit company
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+              {loose.length > 0 && (
+                <section aria-label="Without a company" className="panel p-4 sm:p-5">
+                  <h2 className="text-title-sm font-semibold">Without a company</h2>
+                  <ul className="mt-2">
+                    {loose.map((t) => (
+                      <TeamLine key={t.id} team={t} onOpen={() => setPeople(t)} />
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+            {people && <TeamPeople team={people} s={s} onClose={() => setPeople(null)} onEdit={() => (setPeople(null), setTeam({ row: people }))} onManager={() => (setPeople(null), setMgr(people))} onMoved={(n) => void done(`${peopleCount(n)} moved.`)()} />}
+            {team && <TeamSheet team={team.row} company={team.company} departments={s.departments} onClose={() => setTeam(null)} onSaved={done("Team saved.")} />}
+            {mgr && <ManagerSheet team={mgr} today={today} onClose={() => setMgr(null)} onSaved={done("Manager set.")} />}
+            {dept && <DeptSheet dept={dept === "new" ? null : dept} onClose={() => setDept(null)} onSaved={done("Company saved.")} />}
+          </>
+        );
+      }}
     </Loadable>
   );
 }
 
-function TeamSheet({ team, departments, onClose, onSaved }: { team: TeamRow | null; departments: DeptRow[] } & Saved) {
+/** Who is in a team. Tick people and move them to another team in one go. */
+function TeamPeople({ team, s, onClose, onEdit, onManager, onMoved }: { team: TeamRow; s: Structure; onClose: () => void; onEdit: () => void; onManager: () => void; onMoved: (n: number) => void }) {
+  const list = useRpc<Paged<EmployeeRow>>("list_employees", { p_search: null, p_status: "all", p_team_id: team.id, p_department_id: null, p_limit: 100, p_offset: 0 });
+  const rows = (list.data?.rows ?? []).filter((r) => r.status !== "inactive");
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [to, setTo] = useState("");
+  const a = useAction();
+  const flip = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
+  const all = rows.length > 0 && picked.size === rows.length;
+  const move = () => {
+    if (!picked.size) return a.setError("Tick who should move.");
+    if (!to) return a.setError("Choose the new team.");
+    a.run(async () => {
+      const r = await rpc<{ moved: number }>("move_people", { p_employee_ids: [...picked], p_team_id: to });
+      onMoved(r.moved);
+    }, "Could not move them.");
+  };
+  return (
+    <Sheet title={team.name} onClose={onClose}>
+      <div className="flex flex-col gap-4">
+        {a.error && <Banner>{a.error}</Banner>}
+        {list.error ? (
+          <ErrorState message={msg(list.error, "Could not load the people.")} onRetry={() => void list.mutate()} />
+        ) : !list.data ? (
+          <LoadingState />
+        ) : rows.length === 0 ? (
+          <p className="py-4 text-center text-body-md text-text-secondary">Nobody is in this team yet.</p>
+        ) : (
+          <>
+            <fieldset>
+              <legend className="sr-only">People</legend>
+              {rows.length > 1 && (
+                <label className="flex min-h-12 items-center gap-3 border-b border-border px-1 font-semibold">
+                  <input type="checkbox" className="size-5 accent-primary" checked={all} onChange={() => setPicked(all ? new Set() : new Set(rows.map((r) => r.id)))} />
+                  Everyone
+                </label>
+              )}
+              {rows.map((r) => (
+                <label key={r.id} className="flex min-h-12 items-center gap-3 px-1">
+                  <input type="checkbox" className="size-5 accent-primary" checked={picked.has(r.id)} onChange={() => flip(r.id)} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {r.name} <span className="text-body-sm text-text-secondary">{r.designation || r.code}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <Select label="Move to" value={to} onChange={setTo} options={teamOpts(s).filter((o) => o.value !== team.id && o.group !== "Old teams")} placeholder="Choose a team" />
+            <Button busy={a.busy} onClick={move}>
+              {picked.size ? `Move ${peopleCount(picked.size)}` : "Move"}
+            </Button>
+          </>
+        )}
+        <div className="flex justify-center gap-2">
+          <Button variant="text" onClick={onEdit}>
+            Edit team
+          </Button>
+          <Button variant="text" onClick={onManager}>
+            {team.manager ? "Change manager" : "Set manager"}
+          </Button>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function TeamSheet({ team, company, departments, onClose, onSaved }: { team: TeamRow | null; company?: string; departments: DeptRow[] } & Saved) {
   const [name, setName] = useState(team?.name ?? "");
-  const [deptId, setDeptId] = useState(team?.department_id ?? "");
+  const [deptId, setDeptId] = useState(team?.department_id ?? company ?? "");
   const [active, setActive] = useState(team?.active ?? true);
   const a = useAction();
   return (
@@ -664,7 +790,7 @@ function TeamSheet({ team, departments, onClose, onSaved }: { team: TeamRow | nu
       }}
     >
       <TextField label="Team name" value={name} onChange={(e) => setName(e.target.value)} error={a.fields.name} />
-      <Select label="Department" value={deptId} onChange={setDeptId} options={activeOpts(departments, team?.department_id)} placeholder="None" />
+      <Select label="Company" value={deptId} onChange={setDeptId} options={activeOpts(departments.filter((d) => !d.replaced || d.id === team?.department_id), team?.department_id)} placeholder="None" />
       {team && <Toggle label="Active" checked={active} onChange={setActive} />}
     </SheetForm>
   );
@@ -705,20 +831,20 @@ function DeptSheet({ dept, onClose, onSaved }: { dept: DeptRow | null } & Saved)
   const a = useAction();
   return (
     <SheetForm
-      title={dept ? `Edit ${dept.name}` : "Add department"}
+      title={dept ? `Edit ${dept.name}` : "Add company"}
       submit="Save"
       busy={a.busy}
       error={a.error}
       onClose={onClose}
       onSubmit={() => {
-        if (name.trim().length < 2) return a.setError("Give the department a name.");
+        if (name.trim().length < 2) return a.setError("Give the company a name.");
         a.run(async () => {
           await rpc("save_department", { p_id: dept?.id ?? null, p_name: name.trim(), p_active: active, p_expected_version: dept?.version ?? null });
           await onSaved();
-        }, "Could not save the department.");
+        }, "Could not save the company.");
       }}
     >
-      <TextField label="Department name" value={name} onChange={(e) => setName(e.target.value)} error={a.fields.name} />
+      <TextField label="Company name" value={name} onChange={(e) => setName(e.target.value)} error={a.fields.name} />
       {dept && <Toggle label="Active" checked={active} onChange={setActive} />}
     </SheetForm>
   );

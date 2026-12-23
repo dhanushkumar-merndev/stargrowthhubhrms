@@ -4,13 +4,21 @@
 
 import { type ReactNode, useId, useState } from "react";
 import { ApiError } from "@/lib/api";
-import type { Ref } from "@/lib/people";
+import type { OrgStructure, Ref } from "@/lib/people";
 import { Banner, Button, Sheet, cx } from "./ui";
 
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 
-export function Select({ label, value, onChange, options, error, placeholder }: { label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; error?: string | null; placeholder?: string }) {
+export interface SelectOption {
+  value: string;
+  label: string;
+  /** Options with the same group are listed under this heading. */
+  group?: string;
+}
+
+export function Select({ label, value, onChange, options, error, placeholder }: { label: string; value: string; onChange: (v: string) => void; options: SelectOption[]; error?: string | null; placeholder?: string }) {
   const id = useId();
+  const groups = [...new Set(options.map((o) => o.group))];
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-body-md font-medium text-text-secondary">
@@ -24,17 +32,32 @@ export function Select({ label, value, onChange, options, error, placeholder }: 
         className={cx("min-h-12 w-full rounded-input border bg-white px-3.5", error ? "border-error" : "border-rim")}
       >
         {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {groups.map((g) => {
+          const items = options
+            .filter((o) => o.group === g)
+            .map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ));
+          return g === undefined ? items : <optgroup key={g} label={g}>{items}</optgroup>;
+        })}
       </select>
       {error && <p className="mt-1 text-body-sm text-error">{error}</p>}
     </div>
   );
 }
 
+
+/** The teams under the name of their company. Old teams come last, and only while they are in use. */
+export function teamOpts(s: OrgStructure | undefined, keep?: string | null): SelectOption[] {
+  const company = (id?: string | null) => s?.departments.find((d) => d.id === id)?.name;
+  const rank = (t: OrgStructure["teams"][number]) => `${t.replaced ? 1 : 0}${company(t.department_id) ?? "~"}\n${t.name}`;
+  return (s?.teams ?? [])
+    .filter((t) => t.active || t.id === keep)
+    .sort((a, b) => rank(a).localeCompare(rank(b)))
+    .map((t) => ({ value: t.id, label: t.name, group: t.replaced ? "Old teams" : company(t.department_id) }));
+}
 
 export const activeOpts = (items: (Ref & { active: boolean })[] | undefined, keep?: string | null) =>
   (items ?? []).filter((x) => x.active || x.id === keep).map((x) => ({ value: x.id, label: x.name }));

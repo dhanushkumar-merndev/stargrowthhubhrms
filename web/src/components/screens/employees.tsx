@@ -51,7 +51,7 @@ import { Glyph } from "../glyphs";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, Sheet, StatusChip, TextArea, TextField, cx } from "../ui";
 import { withReauth } from "../reauth";
 import { SignInShare } from "../sign-in-share";
-import { type Saved, Select, SheetForm, activeOpts, useAction } from "../forms";
+import { type Saved, Select, SheetForm, activeOpts, teamOpts, useAction } from "../forms";
 import { EmployeeMonth } from "./employee-month";
 import { BankFields, BankSheet, EMPTY_BANK, PhotoSheet, bankPayload, saveAvatar } from "./hr-edit";
 import { MonthPay } from "./month-pay";
@@ -149,7 +149,7 @@ export function EmployeesList({ initial = {} }: { initial?: { q?: string; status
             <div className="panel overflow-hidden">
             <div aria-hidden className={cx(DIRECTORY, "border-b border-border bg-sunken/60 px-5 py-2.5 text-body-sm font-medium text-text-secondary max-lg:hidden")}>
               <span>Employee</span>
-              <span>Role and department</span>
+              <span>Role and company</span>
               <span>Team</span>
               <span>Access</span>
             </div>
@@ -367,10 +367,9 @@ export function EmployeeNew({ now = new Date() }: { now?: Date }) {
               <div className={pair}>
                 <TextField label="Join date" type="date" value={form.join_date} onChange={(e) => set("join_date")(e.target.value)} error={errors.join_date} />
                 <Select label="Role" value={form.role} onChange={set("role")} options={roles} error={errors.role} />
-                <Select label="Team" value={form.team_id} onChange={set("team_id")} options={activeOpts(s.teams)} placeholder="Choose a team" error={errors.team_id} />
+                <Select label="Team" value={form.team_id} onChange={set("team_id")} options={teamOpts(s)} placeholder="Choose a team" error={errors.team_id} />
                 <Select label="Office" value={form.office_id} onChange={set("office_id")} options={activeOpts(s.offices)} placeholder="Choose an office" error={errors.office_id} />
                 <Select label="Shift" value={form.shift_id} onChange={set("shift_id")} options={activeOpts(s.shifts)} placeholder="Choose a shift" error={errors.shift_id} />
-                <Select label="Department (optional)" value={form.department_id} onChange={set("department_id")} options={activeOpts(s.departments)} placeholder="None" />
               </div>
             </>
           )}
@@ -569,7 +568,7 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
                 <h2 className="text-title-sm font-semibold">Work</h2>
                 {edit("work", "Edit")}
               </div>
-              <KeyValue k="Department" v={e.department?.name ?? "—"} />
+              <KeyValue k="Company" v={e.department?.name ?? "—"} />
               <KeyValue k="Work email" v={e.business_email ?? "—"} />
               <KeyValue k="Work phone" v={e.business_phone ?? "—"} />
               <KeyValue k="Joined" v={e.join_date ? dayLabel(e.join_date) : "—"} />
@@ -786,9 +785,8 @@ export function EmployeeDetail({ id, now = new Date() }: { id: string; now?: Dat
 
 
 function WorkSheet({ e, onClose, onSaved }: { e: EmployeeDetailData } & Saved) {
-  const structure = useRpc<OrgStructure>("list_org_structure", {});
   const a = useAction();
-  const [v, setV] = useState({ full_name: e.name, designation: e.designation ?? "", department_id: e.department?.id ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "", end_date: e.end_date ?? "", employment_type: e.employment_type ?? "employee", university: e.university ?? "", student_no: e.student_no ?? "" });
+  const [v, setV] = useState({ full_name: e.name, designation: e.designation ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "", end_date: e.end_date ?? "", employment_type: e.employment_type ?? "employee", university: e.university ?? "", student_no: e.student_no ?? "" });
   const [errs, setErrs] = useState<Record<string, string>>({});
   const save = () => {
     const x: Record<string, string> = {};
@@ -798,7 +796,7 @@ function WorkSheet({ e, onClose, onSaved }: { e: EmployeeDetailData } & Saved) {
     if (v.end_date && v.end_date < v.join_date) x.end_date = "The last day is before the join date.";
     setErrs(x);
     if (Object.keys(x).length) return;
-    const before: Record<string, string> = { full_name: e.name, designation: e.designation ?? "", department_id: e.department?.id ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "", end_date: e.end_date ?? "", employment_type: e.employment_type ?? "employee", university: e.university ?? "", student_no: e.student_no ?? "" };
+    const before: Record<string, string> = { full_name: e.name, designation: e.designation ?? "", business_email: e.business_email ?? "", business_phone: e.business_phone ?? "", join_date: e.join_date ?? "", end_date: e.end_date ?? "", employment_type: e.employment_type ?? "employee", university: e.university ?? "", student_no: e.student_no ?? "" };
     const patch: Record<string, string> = {};
     for (const [k, val] of Object.entries(v)) if (val.trim() !== before[k]) patch[k] = val.trim();
     if (!Object.keys(patch).length) return a.setError("Nothing changed.");
@@ -812,7 +810,6 @@ function WorkSheet({ e, onClose, onSaved }: { e: EmployeeDetailData } & Saved) {
     <SheetForm title="Work details" submit="Save" busy={a.busy} error={a.error} onClose={onClose} onSubmit={save}>
       <TextField label="Full name" value={v.full_name} onChange={(x) => setV({ ...v, full_name: x.target.value })} error={err("full_name")} />
       <TextField label="Designation" value={v.designation} onChange={(x) => setV({ ...v, designation: x.target.value })} />
-      <Select label="Department" value={v.department_id} onChange={(x) => setV({ ...v, department_id: x })} options={activeOpts(structure.data?.departments, e.department?.id)} placeholder="None" />
       <TextField label="Work email" type="email" value={v.business_email} onChange={(x) => setV({ ...v, business_email: x.target.value })} error={err("business_email")} />
       <TextField label="Work phone" type="tel" value={v.business_phone} onChange={(x) => setV({ ...v, business_phone: x.target.value })} />
       <TextField label="Join date" type="date" value={v.join_date} onChange={(x) => setV({ ...v, join_date: x.target.value })} error={err("join_date")} />
@@ -1014,7 +1011,7 @@ function AssignSheet({ kind, e, today, onClose, onSaved }: { kind: "team" | "off
   const name = kind[0].toUpperCase() + kind.slice(1);
   return (
     <SheetForm title={`Change ${kind}`} submit="Save" busy={a.busy} error={a.error} onClose={onClose} onSubmit={save}>
-      <Select label={name} value={value} onChange={setValue} options={activeOpts(items, cur)} placeholder={`Choose a ${kind}`} />
+      <Select label={name} value={value} onChange={setValue} options={kind === "team" ? teamOpts(structure.data, cur) : activeOpts(items, cur)} placeholder={`Choose a ${kind}`} />
       <TextField label="From" type="date" value={from} onChange={(x) => setFrom(x.target.value)} />
       <TextArea label="Reason" value={reason} onChange={setReason} maxLength={500} />
     </SheetForm>

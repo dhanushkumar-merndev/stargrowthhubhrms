@@ -89,8 +89,10 @@ export interface Paged<T> {
 }
 
 export interface OrgStructure {
-  departments: (Ref & { active: boolean })[];
-  teams: (Ref & { active: boolean; department_id?: string | null })[];
+  /** The companies of the group; the server still calls them departments. */
+  departments: (Ref & { active: boolean; version?: number; replaced?: boolean })[];
+  /** `replaced`: from before the companies; switches off when everybody has moved out. */
+  teams: (Ref & { active: boolean; department_id?: string | null; replaced?: boolean })[];
   offices: (Ref & { active: boolean })[];
   shifts: (Ref & { active: boolean })[];
 }
@@ -288,7 +290,7 @@ export const IMPORT_COLUMNS: Record<string, string[]> = {
   name: ["full name", "name", "employee name"],
   role: ["role"],
   designation: ["designation", "title", "job title"],
-  department: ["department", "dept"],
+  department: ["company", "department", "dept"],
   team: ["team"],
   office: ["office", "location"],
   shift: ["shift"],
@@ -304,7 +306,7 @@ export const IMPORT_COLUMNS: Record<string, string[]> = {
 };
 
 export const TEMPLATE_HEADERS = [
-  "Employee ID", "Full name", "Role", "Designation", "Department", "Team", "Office", "Shift",
+  "Employee ID", "Full name", "Role", "Designation", "Company", "Team", "Office", "Shift",
   "Join date", "Work email", "Work phone", "Monthly salary", "Salary effective from",
 ];
 
@@ -416,6 +418,11 @@ export function planImport(sheet: string[][], ctx: PlanContext): ImportPlan {
   const teams = active(ctx.structure.teams ?? []);
   const offices = active(ctx.structure.offices ?? []);
   const shifts = active(ctx.structure.shifts ?? []);
+  /** Two companies may have a team with the same name: the Company column says which. */
+  const teamsFor = (values: Record<string, string>) => {
+    const company = values.department && departments.find((d) => norm(d.name) === norm(values.department))?.id;
+    return company ? teams.filter((t) => t.department_id === company) : teams;
+  };
   const lookup = (items: Ref[], raw: string) => items.find((i) => norm(i.name) === norm(raw))?.id ?? null;
 
   const rows: ImportRow[] = [];
@@ -471,10 +478,11 @@ export function planImport(sheet: string[][], ctx: PlanContext): ImportPlan {
         if (!id) r.errors.push(`Unknown ${label} "${raw}"${items.length ? ` — use one of: ${items.map((x) => x.name).join(", ")}` : ""}`);
         return id;
       };
-      r.teamId = resolve("team", "team", teams, true);
+      r.teamId = resolve("team", "team", teamsFor(values), true);
+      if (values.team && teamsFor(values).filter((t) => norm(t.name) === norm(values.team)).length > 1) r.errors.push(`More than one company has a team "${values.team}": fill in the Company column`);
       r.officeId = resolve("office", "office", offices, true);
       r.shiftId = resolve("shift", "shift", shifts, true);
-      if (values.department) r.departmentId = resolve("department", "department", departments, false);
+      if (values.department) r.departmentId = resolve("department", "company", departments, false);
       if (!r.errors.length) {
         r.kind = "create";
         r.changes.push(`New ${r.role} account — a temporary password is created`);
@@ -495,16 +503,13 @@ export function planImport(sheet: string[][], ctx: PlanContext): ImportPlan {
       diff("phone", "business_phone", "Work phone", current.business_phone);
       if (values.department) {
         const id = lookup(departments, values.department);
-        if (!id) r.errors.push(`Unknown department "${values.department}"`);
-        else if (id !== current.department?.id) {
-          r.patch.department_id = id;
-          r.changes.push(`Department: ${current.department?.name ?? "—"} → ${values.department}`);
-        }
+        if (!id) r.errors.push(`Unknown company "${values.department}"`);
+        else if (id !== current.department?.id) r.notes.push("Company not changed: it follows the team, which is changed on the Companies page");
       }
       const roles = current.roles ?? [];
       const currentRole = roles.includes("admin") ? "admin" : roles.includes("hr") ? "hr" : roles.includes("manager") ? "manager" : "member";
       if (values.role && r.role && r.role !== currentRole) r.notes.push(`Role not changed (${title(currentRole)} → ${title(r.role)}): change roles on the employee page`);
-      if (values.team && norm(values.team) !== norm(current.team?.name ?? "")) r.notes.push("Team not changed: move people between teams on the employee page (it needs a start date)");
+      if (values.team && norm(values.team) !== norm(current.team?.name ?? "")) r.notes.push("Team not changed: move people on the Companies page");
       if (values.office || values.shift) r.notes.push("Office and shift are changed on the employee page");
       if (Object.keys(r.salary).length) {
         if (current.id === ctx.myEmployeeId && !ctx.isAdmin) {
@@ -569,12 +574,15 @@ export function toCsv(rows: (string | number | null | undefined)[][]): string {
 
 export function templateCsv(structure: OrgStructure): string {
   const names = (xs: Ref[] | undefined) => (xs ?? []).map((x) => x.name).join(" / ");
+  const teams = (structure.teams ?? []).filter((t) => t.active && !t.replaced);
+  const companies = (structure.departments ?? []).filter((d) => d.active && !d.replaced);
+  const company = companies.find((d) => d.id === teams[0]?.department_id)?.name ?? "";
   return toCsv([
     TEMPLATE_HEADERS,
-    ["EMP100", "Example Person", "Member", "Engineer", structure.departments?.[0]?.name ?? "", structure.teams?.[0]?.name ?? "", structure.offices?.[0]?.name ?? "", structure.shifts?.[0]?.name ?? "", "2026-10-01", "", "", "45000", "2026-10-01"],
+    ["EMP100", "Example Person", "Member", "Engineer", company, teams[0]?.name ?? "", structure.offices?.[0]?.name ?? "", structure.shifts?.[0]?.name ?? "", "2026-10-01", "", "", "45000", "2026-10-01"],
     [],
-    ["# Delete the example row. Teams: " + names(structure.teams)],
-    ["# Offices: " + names(structure.offices) + " · Shifts: " + names(structure.shifts) + " · Departments: " + names(structure.departments)],
+    ["# Delete the example row. Teams: " + names(teams)],
+    ["# Offices: " + names(structure.offices) + " · Shifts: " + names(structure.shifts) + " · Companies: " + names(companies)],
   ]);
 }
 

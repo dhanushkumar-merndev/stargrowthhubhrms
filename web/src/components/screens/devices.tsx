@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import useSWR from "swr";
 import { ApiError, newOperationId, post, rpc } from "@/lib/api";
 import { type OrgStructure, toCsv } from "@/lib/people";
-import { Select, activeOpts } from "../forms";
+import { Select, activeOpts, teamOpts } from "../forms";
 import {
   COMMAND_KIND,
   COMMAND_STATUS,
@@ -1304,7 +1304,7 @@ export function MachinePeople({ onAdded, now = new Date() }: { onAdded?: () => v
       ) : (
         <SectionCard>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Select label="Team" value={defaults.team_id} onChange={(v) => setD({ ...defaults, team_id: v })} options={activeOpts(s.teams)} placeholder="Choose a team" error={errors.team_id} />
+            <Select label="Team" value={defaults.team_id} onChange={(v) => setD({ ...defaults, team_id: v })} options={teamOpts(s)} placeholder="Choose a team" error={errors.team_id} />
             <Select label="Office" value={defaults.office_id} onChange={(v) => setD({ ...defaults, office_id: v })} options={activeOpts(s.offices)} placeholder="Choose an office" error={errors.office_id} />
             <Select label="Shift" value={defaults.shift_id} onChange={(v) => setD({ ...defaults, shift_id: v })} options={activeOpts(s.shifts)} placeholder="Choose a shift" error={errors.shift_id} />
             <TextField label="Join date" type="date" value={defaults.join_date} onChange={(e) => setD({ ...defaults, join_date: e.target.value })} error={errors.join_date} />

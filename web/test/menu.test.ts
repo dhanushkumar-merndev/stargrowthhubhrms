@@ -30,7 +30,7 @@ describe("three-role RBAC in the menus", () => {
   });
   it("HR gets approvals, people, payroll and machines, but not Admin-only setup", () => {
     expect(side("hr").map((l) => l.label)).toEqual(expect.arrayContaining(["Approvals", "People", "Payroll", "Machines", "More tools"]));
-    for (const x of ["Teams", "Shifts", "Roles", "Leave & holidays", "Who's in", "Work reports"]) expect(labels("hr")).toContain(x);
+    for (const x of ["Companies", "Half days", "Shifts", "Roles", "Leave & holidays", "Who's in", "Work reports"]) expect(labels("hr")).toContain(x);
     for (const x of ["Organization", "Offices", "Annual archive", "Google Sheet", "Activity log"]) expect(labels("hr")).not.toContain(x);
   });
   it("Admin sees everything", () => {

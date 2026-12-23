@@ -66,7 +66,7 @@ export function ProfileScreen() {
               </Link>
             )}
           </div>
-          {p.department && <KeyValue k="Department" v={p.department.name} />}
+          {p.department && <KeyValue k="Company" v={p.department.name} />}
           {p.team && <KeyValue k="Team" v={p.team.name} />}
           {p.manager && <KeyValue k="Reports to" v={p.manager.name} />}
           <KeyValue k="Office" v={p.office?.name ?? "Not assigned"} />

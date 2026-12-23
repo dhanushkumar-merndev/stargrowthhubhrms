@@ -223,8 +223,9 @@ describe("planImport", () => {
     );
     const r = p.rows[0];
     expect(r.kind).toBe("update");
-    expect(r.patch).toEqual({ business_email: "asha@acme.in", department_id: "d2" });
-    expect(r.changes.join("|")).toMatch(/Work email: — → asha@acme.in.*Department: General → Sales.*Salary details updated \(amount\)/);
+    expect(r.patch).toEqual({ business_email: "asha@acme.in" });
+    expect(r.notes.join("|")).toMatch(/Company not changed/);
+    expect(r.changes.join("|")).toMatch(/Work email: — → asha@acme.in.*Salary details updated \(amount\)/);
     expect(r.notes.join("|")).toMatch(/Role not changed \(Member → Admin\).*Team not changed.*Office and shift/);
     expect(p.missingColumns).toEqual(["Join date"]);
   });
@@ -246,7 +247,7 @@ describe("planImport", () => {
 
   it("template lists the organisation's names", () => {
     const csv = templateCsv(structure);
-    expect(csv.split("\r\n")[0]).toBe("Employee ID,Full name,Role,Designation,Department,Team,Office,Shift,Join date,Work email,Work phone,Monthly salary,Salary effective from");
+    expect(csv.split("\r\n")[0]).toBe("Employee ID,Full name,Role,Designation,Company,Team,Office,Shift,Join date,Work email,Work phone,Monthly salary,Salary effective from");
     expect(csv).toMatch(/Management \/ Field/);
     expect(planImport(parseCsv(csv), ctx()).rows[0]).toMatchObject({ kind: "create", values: expect.objectContaining({ code: "EMP100" }) });
   });

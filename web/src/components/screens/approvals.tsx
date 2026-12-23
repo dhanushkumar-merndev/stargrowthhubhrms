@@ -348,7 +348,7 @@ function FilterSheet({ value, done, onClose, onApply }: { value: Filter; done: b
         }}
       >
         <TextField label="Employee" type="search" placeholder="Name or ID" value={f.search} onChange={(e) => set("search")(e.target.value)} />
-        <Select label="Department" value={f.department} onChange={set("department")} placeholder="All" options={(structure.data?.departments ?? []).filter((d) => d.active).map((d) => ({ value: d.id, label: d.name }))} />
+        <Select label="Company" value={f.department} onChange={set("department")} placeholder="All" options={(structure.data?.departments ?? []).filter((d) => d.active).map((d) => ({ value: d.id, label: d.name }))} />
         <div className="grid grid-cols-2 gap-3">
           <TextField label="Sent from" type="date" value={f.from} onChange={(e) => set("from")(e.target.value)} />
           <TextField label="Sent to" type="date" value={f.to} onChange={(e) => set("to")(e.target.value)} error={badRange ? "Must be on or after the start date." : undefined} />

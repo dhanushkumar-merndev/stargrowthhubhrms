@@ -34,7 +34,7 @@ export function moreTools(c: Caps): ToolSection[] {
     tool(c.canAnnounce, "Announcement", "Tell everyone", "/announcements/new", "campaign"),
   ]);
   section("People and time", [
-    tool(c.canMasterData, "Teams", "And departments", "/admin/teams", "groups"),
+    tool(c.canMasterData, "Companies", "And their teams", "/admin/teams", "groups"),
     tool(c.canManageAccess, "Roles", "Employee, HR or Admin", "/admin/roles", "admin_panel_settings"),
     tool(c.canDraftPolicy, "Leave & holidays", "Days, holidays, Saturdays", "/admin/leave-policies", "beach"),
     tool(c.canMasterData || c.canDraftPolicy, "Shifts", "Working hours", "/admin/shifts", "schedule"),

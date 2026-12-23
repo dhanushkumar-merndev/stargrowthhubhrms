@@ -351,7 +351,7 @@ describe("tabs", () => {
     mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")) });
     wrap(<Action />);
     const people = await screen.findByRole("region", { name: "People and time" });
-    expect(within(people).getByRole("link", { name: /Teams/ })).toHaveAttribute("href", "/admin/teams");
+    expect(within(people).getByRole("link", { name: /Companies/ })).toHaveAttribute("href", "/admin/teams");
     expect(screen.queryByRole("link", { name: /Organization/ })).toBeNull();
     expect(screen.queryByRole("tab")).toBeNull();
   });

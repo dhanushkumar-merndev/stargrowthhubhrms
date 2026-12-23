@@ -33,7 +33,7 @@ import type { LeaveType } from "@/lib/leave";
 import type { EmployeeRow, OrgStructure } from "@/lib/people";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
-import { type Saved, Select, SheetForm, Toggle, activeOpts, useAction } from "../forms";
+import { type Saved, Select, SheetForm, Toggle, activeOpts, teamOpts, useAction } from "../forms";
 import { Banner, Button, EmptyState, ErrorState, KeyValue, LoadingState, PageTitle, PillTabs, SectionCard, StatusChip, TextArea, TextField } from "../ui";
 import { EmployeePicker } from "./payroll";
 
@@ -984,7 +984,7 @@ export function AnnouncementNew() {
             {a.error && <Banner>{a.error}</Banner>}
             <TextField label="Title" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} error={a.fields.title} />
             <TextArea label="Message" value={body} onChange={setBody} maxLength={2000} rows={6} />
-            <Select label="Send to" value={team} onChange={setTeam} options={activeOpts(structure.data?.teams)} placeholder="Everyone" />
+            <Select label="Send to" value={team} onChange={setTeam} options={teamOpts(structure.data)} placeholder="Everyone" />
             <p className="text-body-sm text-text-secondary">People get a notification and see it in their inbox.</p>
             <Button type="submit" busy={a.busy}>
               Send
