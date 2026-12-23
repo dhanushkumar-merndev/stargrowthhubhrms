@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { ApprovalDetail } from "@/components/screens/requests";
+import { ApprovalDetail } from "@/components/screens/approvals";
 
 export const metadata = { title: "Review request · HRMS" };
 

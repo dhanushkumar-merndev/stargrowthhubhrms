@@ -8,9 +8,10 @@ import { useState } from "react";
 import { ApiError, rpc } from "@/lib/api";
 import { dayLabel, todayIn } from "@/lib/attendance";
 import type { EmployeeRow } from "@/lib/people";
+import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { useRpc } from "@/lib/use-rpc";
-import { Banner, Button, EmptyState, ErrorState, LoadingState, SectionCard, TextArea, TextField, cx } from "../ui";
+import { Banner, Button, EmptyState, ErrorState, LoadingState, PageTitle, SectionCard, TextArea, TextField, cx } from "../ui";
 import { EmployeePicker } from "./payroll";
 
 export interface HalfDay {
@@ -52,6 +53,17 @@ export const HALF_OPTIONS = [
 
 const halfLabel = (h: string) => (h === "first" ? "Morning shift" : "Afternoon shift");
 const msg = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
+
+/** More tools → Half days. */
+export function HalfDaysPage() {
+  const { context } = useSession();
+  return (
+    <>
+      <PageTitle title="Half days" back="/home" />
+      <div className="mx-auto max-w-xl px-page pb-10 md:max-w-3xl">{caps(context).isHrOrAdmin ? <HalfDays /> : <EmptyState art="lock" title="Only HR or Admin can mark half days" />}</div>
+    </>
+  );
+}
 
 export function HalfDays({ now = new Date() }: { now?: Date }) {
   const { context } = useSession();

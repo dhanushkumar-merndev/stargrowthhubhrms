@@ -29,6 +29,7 @@ export function moreTools(c: Caps): ToolSection[] {
     tool(c.hasWorkspace, "Who's in", "Live punches", "/devices/live", "person_search"),
     tool(c.canTeamReports, "Team hours", "Hours worked", "/reports/hours", "schedule"),
     tool(isHrOrAdmin, "Work reports", "What everyone did", "/work?tab=team", "fact_check"),
+    tool(isHrOrAdmin, "Half days", "Mark a half day", "/admin/half-days", "contrast"),
     tool(isHrOrAdmin, "Outside work", "Send people out", "/admin/outside-work", "alt_route"),
     tool(c.canAnnounce, "Announcement", "Tell everyone", "/announcements/new", "campaign"),
   ]);

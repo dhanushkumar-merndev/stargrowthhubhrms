@@ -31,7 +31,7 @@ export interface RequestRow {
   submitted_at: string | null;
   created_at: string;
   updated_at: string;
-  /** Only on outdoor punch-ins and punch fixes shown in the request center. */
+  /** Only on rows of the approvals page. */
   reason?: string | null;
 }
 
@@ -60,10 +60,6 @@ export interface RequestDetail extends RequestRow {
   credited_back_units?: number;
   approved_revision?: number | null;
   locked_revision?: number | null;
-  /** Only from open_request_for_review. */
-  authority?: "assigned" | "admin" | string;
-  attendance_conflicts?: number;
-  balance?: { available: number | null; leave_year: number; valid_to: string }[];
 }
 
 export const STATE: Record<string, { label: string; tone: Tone }> = {
@@ -185,20 +181,6 @@ export function editHref(r: Pick<RequestRow, "kind" | "id">): string | null {
 
 export type Decision = "approve" | "reject" | "return";
 
-/** Which reviewer controls show for a request in `state`. */
-export function reviewerPanel(state: string, mayDecide: boolean): "decide" | "withdrawal" | "cancellation" | "readonly" | "none" {
-  const pending = state === "under_review" || state === "withdrawal_pending" || state === "cancellation_pending";
-  if (!pending) return "none";
-  if (!mayDecide) return "readonly";
-  return state === "under_review" ? "decide" : state === "withdrawal_pending" ? "withdrawal" : "cancellation";
-}
-
-/** Reject and return always need a reason; so does any Admin fallback decision. */
-export function reasonRequired(decision: Decision | "accept" | "decline", adminFallback: boolean): boolean {
-  if (decision === "reject" || decision === "return" || decision === "decline") return true;
-  return adminFallback;
-}
-
 export function reasonError(reason: string, required: boolean): string | null {
   const r = reason.trim();
   if (required && r.length === 0) return "A reason is required.";
@@ -248,41 +230,55 @@ export function myEmptyTitle(state: string): string {
   return `No ${label.toLowerCase()} requests`;
 }
 
-/** approvals_screen.dart kind pills (plus comp-off, which the web also takes). */
-export const REVIEW_KINDS = [
+/** The approvals page groups every kind of request into a few (hrms.request_group). */
+export const REVIEW_GROUPS = [
   { id: "", label: "All" },
-  { id: "leave", label: "Leave" },
-  { id: "permission", label: "Permission" },
-  { id: "correction", label: "Corrections" },
-  { id: "wfh", label: "Work from home" },
-  { id: "late_excuse", label: "Late" },
-  { id: "comp_off", label: "Comp-off" },
-  { id: "bank_details", label: "Bank" },
-  { id: "profile_details", label: "Profile" },
-  { id: "employee_details", label: "Employee" },
-  { id: "employee_assignment", label: "Assignment" },
-  { id: "employee_status", label: "Status" },
-  { id: "salary_change", label: "Salary" },
-  { id: "payslip_publish", label: "Payslips" },
+  { id: "time_off", label: "Time off" },
+  { id: "attendance", label: "Attendance" },
+  { id: "people_pay", label: "People & pay" },
 ] as const;
+export type ReviewGroup = Exclude<(typeof REVIEW_GROUPS)[number]["id"], "">;
 
-export const REVIEW_STATES = [
-  { id: "", label: "All pending" },
-  { id: "submitted", label: "New" },
-  { id: "under_review", label: "In review" },
-  { id: "withdrawal_pending", label: "Withdrawals" },
-  { id: "cancellation_pending", label: "Cancellations" },
-  { id: "completed", label: "Completed" },
-  { id: "approved", label: "Approved" },
-  { id: "rejected", label: "Not approved" },
-  { id: "cancelled", label: "Cancelled" },
-] as const;
+export function groupOf(kind: string): ReviewGroup {
+  if (kind === "leave" || kind === "permission" || kind === "comp_off") return "time_off";
+  if (kind === "late_excuse" || kind === "correction" || kind === "wfh" || kind === "outdoor" || kind === "punch_fix") return "attendance";
+  return "people_pay";
+}
 
-export const REVIEW_SCOPES = [
-  { id: "mine", label: "Assigned to me" },
-  { id: "unassigned", label: "No approver" },
-  { id: "all", label: "Everyone" },
-] as const;
+/** Reasons HR gives often, one tap each. */
+export const QUICK_REASONS: Record<ReviewGroup, string[]> = {
+  time_off: ["Too many people are off that day", "Please choose another day", "Tell us a little more"],
+  attendance: ["The times do not match our record", "The photo is not clear", "Tell us a little more"],
+  people_pay: ["The details do not match the proof", "The proof is not clear"],
+};
+
+/** The person asked to take back a request, or to cancel an approved leave. */
+export const asksToTakeBack = (state: string) => state === "withdrawal_pending" || state === "cancellation_pending";
+
+/** Money and bank changes ask once more before they are approved. */
+export const confirmsFirst = (r: Pick<RequestRow, "kind" | "state">) => !asksToTakeBack(r.state) && ["bank_details", "salary_change", "payslip_publish"].includes(r.kind);
+
+export interface ReviewFile {
+  id: string;
+  mime: string | null;
+  name?: string | null;
+}
+
+/** A row of the approvals page: the request and what is needed to decide on it. */
+export interface ReviewRow extends RequestRow {
+  department?: string | null;
+  /** False for someone who may look but not decide. */
+  can_decide?: boolean;
+  payload?: Record<string, unknown>;
+  files?: ReviewFile[];
+  place?: { latitude: number; longitude: number } | null;
+  medical?: boolean;
+  proof_missing?: boolean;
+  balance_left?: number | null;
+  attendance_conflicts?: number | null;
+  ask_reason?: string | null;
+  decision_note?: string | null;
+}
 
 /** Reads a string field from a revision payload. */
 export function payloadText(p: Record<string, unknown> | undefined, k: string): string | null {

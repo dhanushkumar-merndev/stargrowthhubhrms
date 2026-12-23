@@ -566,10 +566,10 @@ describe("comp-off request", () => {
   });
 
   it("is labelled, editable and reviewable like the other attendance requests", async () => {
-    const { KIND_LABEL, REVIEW_KINDS, editHref, ownerActions } = await import("@/lib/requests");
+    const { KIND_LABEL, editHref, groupOf, ownerActions } = await import("@/lib/requests");
     const { askTiles } = await import("@/components/screens/leave-hub");
     expect(KIND_LABEL.comp_off).toBe("Comp-off");
-    expect(REVIEW_KINDS.map((k) => k.id)).toContain("comp_off");
+    expect(groupOf("comp_off")).toBe("time_off");
     expect(editHref({ kind: "comp_off", id: "r9" })).toBe("/requests/new/comp-off?edit=r9");
     expect(ownerActions({ kind: "comp_off", state: "submitted" }, false).edit).toBe(true);
     expect(ownerActions({ kind: "comp_off", state: "approved" }, false).cancel).toBe(false);

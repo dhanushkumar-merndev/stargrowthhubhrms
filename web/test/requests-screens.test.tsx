@@ -2,7 +2,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SWRConfig } from "swr";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApprovalDetail, MyRequestDetail, MyRequests, RequestCenter } from "@/components/screens/requests";
+import { ApprovalDetail, Approvals } from "@/components/screens/approvals";
+import { MyRequestDetail, MyRequests } from "@/components/screens/requests";
 import { SessionProvider } from "@/lib/session";
 import { ctx, fail, mockFetch, ok } from "./helpers";
 
@@ -167,248 +168,185 @@ describe("Request detail (owner)", () => {
   });
 });
 
+const card = (i: number, over: Record<string, unknown> = {}) => ({ ...row(i), department: "Design", can_decide: true, reason: "Family function", payload: {}, files: [], balance_left: 12, attendance_conflicts: 0, ...over });
+const summary = { "/rpc/request_center_summary": () => ok({ waiting: 2, by_group: { time_off: 1, attendance: 1 } }) };
+const PUNCH = { kind: "outdoor", leave_type: null, start_date: null, end_date: null, target_shift_date: "2026-11-18", units: null, payload: { punch_in_at: "2026-11-18T05:00:00Z" }, balance_left: null };
+
 describe("Approvals", () => {
-  const summary = { waiting: 7, approved: 3, rejected: 1, by_kind: { leave: 4 }, outdoor_waiting: 2, punch_fixes_waiting: 1 };
-  const structure = { departments: [{ id: "d1", name: "Ops", active: true }, { id: "d2", name: "Old", active: false }], teams: [], offices: [], shifts: [] };
-  const rpcs = (role: "employee" | "hr" | "admin", rows: unknown[] = [row(1)]) => ({
-    ...session(role),
-    "/rpc/request_center_summary": () => ok(summary),
-    "/rpc/list_org_structure": () => ok(structure),
-    "/rpc/list_request_center": () => ok(rows),
-  });
+  const review = (body: unknown) => body as { p_request_id: string; p_decision: string; p_reason: string | null; p_expected_version: number };
 
   it("is closed to employees and asks the server for nothing", async () => {
-    const calls = mockFetch(rpcs("employee"));
-    wrap(<RequestCenter />);
+    const calls = mockFetch(session("employee"));
+    wrap(<Approvals />);
     expect(await screen.findByText("Only HR or Admin can review requests")).toBeInTheDocument();
-    expect(calls.some((c) => c.path === "/rpc/list_request_center" || c.path === "/rpc/request_center_summary")).toBe(false);
+    expect(calls.some((c) => c.path.includes("request_center"))).toBe(false);
   });
 
-  it("lists waiting requests with how many wait; the other filters stay folded until asked for", async () => {
-    mockFetch(rpcs("hr"));
-    wrap(<RequestCenter />);
-    expect(await screen.findByText("Ravi Kumar · EMP002")).toBeInTheDocument();
-    expect(await screen.findByRole("tab", { name: "Waiting (7)" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByLabelText("Department")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
-    for (const name of ["Permission", "Outdoor punch-ins", "Punch fixes"]) expect(screen.getByRole("option", { name })).toBeInTheDocument();
-    expect(await screen.findByRole("option", { name: "Ops" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Old" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(expect.arrayContaining(["Requests", "Half days"]));
+  it("one card says who, what, when and why", async () => {
+    mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1), card(2, PUNCH)]) });
+    wrap(<Approvals />);
+    const leave = await screen.findByRole("article", { name: "Ravi Kumar, Casual Leave" });
+    expect(leave).toHaveTextContent("18 Nov");
+    expect(leave).toHaveTextContent("1.5 days · 6 days left");
+    expect(leave).toHaveTextContent("Family function");
+    expect(within(leave).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(["Reject", "Approve"]);
+    expect(screen.getByRole("article", { name: /Outdoor/ })).toHaveTextContent("In 10:30");
+    expect(await screen.findByRole("tab", { name: /Waiting\s*2/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /Time off\s*1/ })).toBeInTheDocument();
   });
 
-  const outdoor = (over: Record<string, unknown> = {}) => ({ ...row(2), id: "o1", kind: "outdoor", state: "submitted", reason: "Client visit", start_date: "2026-12-18", end_date: "2026-12-18", ...over });
+  it("approve is one tap: the card leaves at once and the version shown is sent", async () => {
+    let finish = () => {};
+    const gate = new Promise<void>((r) => (finish = r));
+    let decided = false;
+    const calls = mockFetch({
+      ...session("hr"), ...summary,
+      "/rpc/list_request_center": () => ok(decided ? [card(2)] : [card(1), card(2)]),
+      "/rpc/review_request": async () => { await gate; decided = true; return ok({ id: "r1", state: "approved" }); },
+    });
+    wrap(<Approvals />);
+    await screen.findAllByRole("article");
+    await userEvent.click(screen.getAllByRole("button", { name: /^Approve/ })[0]);
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Approved · Ravi Kumar");
+    finish();
+    await waitFor(() => expect(calls.filter((c) => c.path === "/rpc/list_request_center").length).toBeGreaterThan(1));
+    expect(review(calls.find((c) => c.path === "/rpc/review_request")!.body)).toEqual({ p_request_id: "r1", p_decision: "approve", p_reason: null, p_expected_version: 2 });
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+  });
 
-  it("decides an outdoor punch-in right here: approve sends the server review, a reject needs a reason", async () => {
-    const user = userEvent.setup();
+  it("a refused approval brings the card back with the reason", async () => {
+    mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1)]), "/rpc/review_request": () => fail(422, "INSUFFICIENT_LEAVE", "Not enough leave left.") });
+    wrap(<Approvals />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Approve/ }));
+    expect(await screen.findByText("Not enough leave left.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Approve/ })).toBeEnabled();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("a request that changed is read again before it can be decided", async () => {
     let n = 0;
-    const calls = mockFetch({ ...rpcs("hr", []), "/rpc/list_request_center": () => ok(n++ === 0 ? [outdoor()] : []), "/rpc/review_outdoor_punch": () => ok({ status: "counted" }) });
-    wrap(<RequestCenter />);
-    expect(await screen.findByText("“Client visit”")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Reject outdoor punch-in/ }));
-    const sheet = screen.getByRole("dialog", { name: "Why is it not approved?" });
-    await user.click(within(sheet).getByRole("button", { name: "Not approve" }));
-    expect(within(sheet).getByText(/Say why it is not approved/)).toBeInTheDocument();
-    expect(calls.some((c) => c.path === "/rpc/review_outdoor_punch")).toBe(false);
-    await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: /Approve outdoor punch-in/ }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/review_outdoor_punch")!.body).toMatchObject({ p_id: "o1", p_approve: true, p_note: null }));
-    expect(await screen.findByText("Nothing waiting for you")).toBeInTheDocument();
+    const calls = mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1, n++ ? { version: 3, reason: "New reason" } : {})]), "/rpc/review_request": () => fail(409, "STALE_VERSION") });
+    wrap(<Approvals />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Approve/ }));
+    expect(await screen.findByText("New reason")).toBeInTheDocument();
+    expect(screen.getByText(/This request changed/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path === "/rpc/review_request")).toHaveLength(1);
   });
 
-  it("a punch fix goes to the punch-fix review and shows the server's refusal", async () => {
-    const user = userEvent.setup();
-    const calls = mockFetch({ ...rpcs("admin", []), "/rpc/list_request_center": () => ok([outdoor({ id: "f1", kind: "punch_fix" })]), "/rpc/review_punch_fix": () => fail(409, "CONFLICT", "This request was already handled.") });
-    wrap(<RequestCenter />);
-    await user.click(await screen.findByRole("button", { name: /Approve punch fix/ }));
-    expect(await screen.findByText("This request was already handled.")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/rpc/review_punch_fix")!.body).toMatchObject({ p_id: "f1", p_approve: true });
+  it("reject asks why; asking for changes is a choice in the same place", async () => {
+    const calls = mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1)]), "/rpc/review_request": () => ok({}) });
+    wrap(<Approvals />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Reject/ }));
+    const sheet = screen.getByRole("dialog", { name: "Reject Ravi's request" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Reject" }));
+    expect(within(sheet).getByText(/reason/i, { selector: "p,span" })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === "/rpc/review_request")).toBe(false);
+    await userEvent.click(within(sheet).getByRole("radio", { name: "Ask for changes" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Please choose another day" }));
+    await userEvent.click(within(sheet).getByRole("button", { name: "Ask for changes" }));
+    await waitFor(() => expect(review(calls.find((c) => c.path === "/rpc/review_request")?.body)).toMatchObject({ p_decision: "return", p_reason: "Please choose another day" }));
   });
 
-  it("decided rows show no buttons", async () => {
-    mockFetch({ ...rpcs("hr", []), "/rpc/list_request_center": () => ok([outdoor({ state: "approved" })]) });
-    wrap(<RequestCenter />);
-    await screen.findByText("“Client visit”");
-    expect(screen.queryByRole("button", { name: /Approve/ })).not.toBeInTheDocument();
+  it("outdoor punches and punch fixes use their own review, with no 'ask for changes'", async () => {
+    const calls = mockFetch({
+      ...session("hr"), ...summary,
+      "/rpc/list_request_center": () => ok([card(1, PUNCH), card(2, { ...PUNCH, kind: "punch_fix", payload: { proposed_in_at: "2026-11-18T05:00:00Z" } })]),
+      "/rpc/review_outdoor_punch": () => ok({}), "/rpc/review_punch_fix": () => ok({}),
+    });
+    wrap(<Approvals />);
+    await screen.findAllByRole("article");
+    await userEvent.click(screen.getAllByRole("button", { name: /^Approve/ })[0]);
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/review_outdoor_punch")?.body).toEqual({ p_id: "r1", p_approve: true, p_note: null }));
+    await userEvent.click(screen.getAllByRole("button", { name: /^Reject/ }).at(-1)!);
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: /Reason/ }), "No match");
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/review_punch_fix")?.body).toEqual({ p_id: "r2", p_approve: false, p_note: "No match" }));
   });
 
-  it("sends the status, type, employee, department and date filters to the server", async () => {
-    const calls = mockFetch(rpcs("admin"));
-    wrap(<RequestCenter />);
-    await screen.findByText("Ravi Kumar · EMP002");
-    await userEvent.click(screen.getByRole("tab", { name: "Approved" }));
+  it("money and bank changes ask once more", async () => {
+    const calls = mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1, { kind: "bank_details", leave_type: null, start_date: null, end_date: null, units: null, reason: null, payload: { bank_name: "HDFC" } })]), "/rpc/review_request": () => ok({}) });
+    wrap(<Approvals />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Approve/ }));
+    expect(calls.some((c) => c.path === "/rpc/review_request")).toBe(false);
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Approve for Ravi Kumar?" })).getByRole("button", { name: "Yes, approve" }));
+    await waitFor(() => expect(calls.some((c) => c.path === "/rpc/review_request")).toBe(true));
+  });
+
+  it("warns about missing proof and blocks days that already have attendance", async () => {
+    mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1, { medical: true, proof_missing: true, attendance_conflicts: 1 })]) });
+    wrap(<Approvals />);
+    expect(await screen.findByText("No medical certificate was added.")).toBeInTheDocument();
+    expect(screen.getByText(/Already has attendance on 1 of these day\./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Approve/ })).toBeDisabled();
+  });
+
+  it("taking a request back: the same two buttons", async () => {
+    const calls = mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1, { state: "cancellation_pending", ask_reason: "Trip is off" })]), "/rpc/review_request": () => ok({}) });
+    wrap(<Approvals />);
+    expect(await screen.findByText(/Wants to cancel this approved leave.*Trip is off/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Reject/ }));
+    const sheet = screen.getByRole("dialog", { name: "Keep the request as it is?" });
+    await userEvent.type(within(sheet).getByRole("textbox", { name: /Reason/ }), "Already paid");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Keep it" }));
+    await waitFor(() => expect(review(calls.find((c) => c.path === "/rpc/review_request")?.body)).toMatchObject({ p_decision: "reject", p_reason: "Already paid" }));
+  });
+
+  it("someone who may only look gets no buttons", async () => {
+    mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1, { can_decide: false })]) });
+    wrap(<Approvals />);
+    expect(await screen.findByText("Waiting for Admin")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^(Approve|Reject)/ })).not.toBeInTheDocument();
+  });
+
+  it("Done, the groups and the filter are sent to the server", async () => {
+    const calls = mockFetch({ ...session("hr"), ...summary, "/rpc/list_org_structure": () => ok({ departments: [], teams: [], designations: [] }), "/rpc/list_request_center": (b) => ok((b as { p_state: string | null }).p_state ? [card(1, { state: "rejected", can_decide: false, decision_note: "Client visit" })] : []) });
+    wrap(<Approvals />);
+    expect(await screen.findByText("Nothing is waiting for you.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Done" }));
+    expect(await screen.findByText("Reason: Client visit")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Approve/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Attendance/ }));
     await userEvent.click(screen.getByRole("button", { name: "Filters" }));
-    await userEvent.selectOptions(screen.getByLabelText("Request type"), "wfh");
-    await userEvent.type(screen.getByLabelText("Employee"), "ravi");
-    await userEvent.selectOptions(screen.getByLabelText("Department"), "d1");
-    await userEvent.type(screen.getByLabelText("Submitted from"), "2026-12-01");
-    await waitFor(() =>
-      expect(calls.filter((c) => c.path === "/rpc/list_request_center").at(-1)!.body).toMatchObject({ p_state: "approved", p_kind: "wfh", p_search: "ravi", p_department_id: "d1", p_from: "2026-12-01", p_to: null }),
-    );
-    expect(screen.getByRole("button", { name: "Filters (3)" })).toBeInTheDocument();
-    await waitFor(() => expect(calls.filter((c) => c.path === "/rpc/request_center_summary").at(-1)!.body).toMatchObject({ p_from: "2026-12-01" }));
-  });
-
-  it("refuses an end date before the start date without asking the server", async () => {
-    const calls = mockFetch(rpcs("hr"));
-    wrap(<RequestCenter />);
-    await screen.findByText("Ravi Kumar · EMP002");
-    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
-    await userEvent.type(screen.getByLabelText("Submitted from"), "2026-12-10");
-    await userEvent.type(screen.getByLabelText("Submitted to"), "2026-12-01");
-    expect(await screen.findByText("The end date must be on or after the start date.")).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/rpc/list_request_center").every((c) => (c.body as { p_to: string | null }).p_to === null)).toBe(true);
-  });
-
-  it("explains an empty filtered list", async () => {
-    mockFetch(rpcs("hr", []));
-    wrap(<RequestCenter />);
-    expect(await screen.findByText("Nothing waiting for you")).toBeInTheDocument();
-    await userEvent.type(screen.getByLabelText("Employee"), "zzz");
-    expect(await screen.findByText("No requests match these filters")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Employee"), " ravi ");
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
+    await waitFor(() => expect(calls.at(-1)!.body).toMatchObject({ p_kind: "attendance", p_state: "completed", p_search: "ravi" }));
+    expect(screen.getByText("Showing “ravi”")).toBeInTheDocument();
   });
 });
 
-describe("Approval detail", () => {
-  const opened = (over: Record<string, unknown> = {}) => detail({ state: "under_review", version: 3, authority: "assigned", attendance_conflicts: 0, balance: [{ available: 21, leave_year: 2026, valid_to: "2027-01-01" }], ...over });
+describe("One request for a reviewer", () => {
+  const review = (over: Record<string, unknown> = {}) => ({ ...detail(), can_decide: true, reason: "Family function", files: [], payload: detail().revisions[0].payload, ...over });
 
-  const medical = [{ id: "ml", name: "Medical leave", attachment_class: "medical", requires_attachment: true, paid: true, active: true }];
-  const sick = (payload: object) => opened({ leave_type: { id: "ml", code: "ML", name: "Medical leave" }, revisions: [{ revision_no: 1, created_at: "", payload: { start_date: "2026-12-18", end_date: "2026-12-18", reason: "Fever", ...payload } }] });
-
-  it("shows the medical certificate to whoever decides", async () => {
-    URL.createObjectURL = vi.fn(() => "blob:cert");
-    URL.revokeObjectURL = vi.fn();
-    const calls = mockFetch({ ...session("hr"), "/rpc/list_leave_types": () => ok(medical), "/rpc/open_request_for_review": () => ok(sick({ attachment_file_version_id: "cert-1" })), "/files/cert-1": () => [200, "bytes"] });
+  it("shows the card, every day and the history, and approves with the version", async () => {
+    const calls = mockFetch({ ...session("hr"), "/rpc/get_review_request": () => ok(review()), "/rpc/review_request": () => ok({}) });
     wrap(<ApprovalDetail id={ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "View medical certificate" }));
-    expect(await screen.findByRole("dialog", { name: "Medical certificate" })).toBeInTheDocument();
-    await waitFor(() => expect(calls.some((c) => c.path === "/files/cert-1")).toBe(true));
+    expect(await screen.findByRole("article", { name: "Ravi Kumar, Casual Leave" })).toHaveTextContent("Family function");
+    expect(calls.some((c) => c.path === "/rpc/open_request_for_review")).toBe(false);
+    expect(screen.queryByRole("button", { name: "Give it to someone else" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^Approve/ }));
+    expect(await screen.findByText("Approved · Ravi Kumar")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/review_request")!.body).toMatchObject({ p_request_id: ID, p_decision: "approve", p_expected_version: 2 });
   });
 
-  it("warns when medical leave came without a certificate", async () => {
-    mockFetch({ ...session("hr"), "/rpc/list_leave_types": () => ok(medical), "/rpc/open_request_for_review": () => ok(sick({})) });
-    wrap(<ApprovalDetail id={ID} />);
-    expect(await screen.findByText("No medical certificate was added.")).toBeInTheDocument();
-  });
-
-  it("opens once, shows the balance and approves with the version", async () => {
-    const calls = mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => ok(opened()), "/rpc/decide_request": () => ok(opened({ state: "approved", version: 4 })) });
-    wrap(<ApprovalDetail id={ID} />);
-    expect(await screen.findByText("Ravi Kumar · EMP002")).toBeInTheDocument();
-    expect(screen.getByText("10.5 days")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    const dialog = screen.getByRole("dialog", { name: "Approve this request?" });
-    expect(within(dialog).getByLabelText("Reason (optional)")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText("Approved.")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/rpc/decide_request")!.body).toEqual({ p_request_id: ID, p_expected_version: 3, p_decision: "approve", p_reason: null });
-    expect(calls.filter((c) => c.path === "/rpc/open_request_for_review")).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
-  });
-
-  it("reject and return need a reason", async () => {
-    const calls = mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => ok(opened()), "/rpc/decide_request": () => ok(opened({ state: "returned" })) });
-    wrap(<ApprovalDetail id={ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Not approve" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Not approve" }));
-    expect(screen.getByText("A reason is required.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    await userEvent.click(screen.getByRole("button", { name: "Return for changes" }));
-    const dialog = screen.getByRole("dialog");
-    await userEvent.type(within(dialog).getByLabelText("Reason"), "Pick one day");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Return" }));
-    expect(await screen.findByText("Returned for changes.")).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/rpc/decide_request").map((c) => (c.body as { p_decision: string }).p_decision)).toEqual(["return"]);
-  });
-
-  it("attendance conflicts block approval", async () => {
-    mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => ok(opened({ attendance_conflicts: 2 })) });
-    wrap(<ApprovalDetail id={ID} />);
-    expect(await screen.findByText(/already has attendance on 2 of these days/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
-  });
-
-  it("Admin fallback: asks why before opening, then needs a reason to approve", async () => {
+  it("Admin gives it to someone other than the requester and the current approver", async () => {
     const calls = mockFetch({
-      ...session("admin"),
-      "/rpc/open_request_for_review": (b) => ((b as { p_reason: string | null }).p_reason ? ok(opened({ authority: "admin" })) : fail(422, "VALIDATION_FAILED", "Reason needed", { reason: "Required" })),
+      ...session("admin"), "/rpc/get_review_request": () => ok(review()), "/rpc/reassign_request": () => ok({}),
+      "/rpc/list_reviewer_candidates": () => ok([{ id: "a1", code: "ADMIN1", name: "Demo Admin", roles: ["admin"] }, { id: "e2", code: "EMP002", name: "Ravi Kumar", roles: ["hr"] }, { id: "h1", code: "HR1", name: "Hema HR", roles: ["hr"] }]),
     });
     wrap(<ApprovalDetail id={ID} />);
-    const go = await screen.findByRole("button", { name: "Review it myself" });
-    expect(go).toBeDisabled();
-    await userEvent.type(screen.getByLabelText("Reason"), "Approver on leave");
-    await userEvent.click(go);
-    expect(await screen.findByText("Admin fallback")).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/rpc/open_request_for_review").map((c) => (c.body as { p_reason: string | null }).p_reason)).toEqual([null, "Approver on leave"]);
-    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(within(screen.getByRole("dialog")).getByLabelText("Reason")).toBeInTheDocument();
-  });
-
-  it("withdrawal and cancellation requests", async () => {
-    const calls = mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => ok(opened({ state: "withdrawal_pending" })), "/rpc/resolve_withdrawal": () => ok(opened({ state: "cancelled" })) });
-    wrap(<ApprovalDetail id={ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Decline withdrawal" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Decline" }));
-    expect(screen.getByText("A reason is required.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
-    await userEvent.click(screen.getByRole("button", { name: "Accept withdrawal" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirm" }));
-    expect(await screen.findByText("Withdrawal accepted.")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/rpc/resolve_withdrawal")!.body).toMatchObject({ p_accept: true, p_expected_version: 3 });
-  });
-
-  it("cancellation panel", async () => {
-    mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => ok(opened({ state: "cancellation_pending" })) });
-    wrap(<ApprovalDetail id={ID} />);
-    expect(await screen.findByRole("button", { name: "Approve cancellation" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Keep the leave approved" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Assign another approver" })).not.toBeInTheDocument();
-  });
-
-  it("a stale decision reopens the request", async () => {
-    let opens = 0;
-    mockFetch({
-      ...session("hr"),
-      "/rpc/open_request_for_review": () => ok(opened(opens++ === 0 ? {} : { state: "withdrawal_pending", version: 5 })),
-      "/rpc/decide_request": () => fail(409, "STALE_VERSION", "changed"),
-    });
-    wrap(<ApprovalDetail id={ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve" }));
-    expect(await screen.findByRole("button", { name: "Accept withdrawal" })).toBeInTheDocument();
-    expect(screen.getByText(/changed while you were looking/)).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("Admin reassigns to someone other than the requester and current approver", async () => {
-    const calls = mockFetch({
-      ...session("admin"),
-      "/rpc/open_request_for_review": () => ok(opened()),
-      "/rpc/list_reviewer_candidates": () =>
-        ok([
-          { id: "a1", code: "ADMIN1", name: "Demo Admin", roles: ["admin"] },
-          { id: "e2", code: "EMP002", name: "Ravi Kumar", roles: ["hr"] },
-          { id: "h1", code: "HR1", name: "Meena HR", roles: ["hr"] },
-        ]),
-      "/rpc/reassign_request": () => ok(opened({ version: 4 })),
-    });
-    wrap(<ApprovalDetail id={ID} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Assign another approver" }));
-    const dialog = screen.getByRole("dialog");
-    expect(await within(dialog).findByRole("radio", { name: /Meena HR/ })).toBeInTheDocument();
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Assign" }));
-    expect(within(dialog).getByText("Choose an approver.")).toBeInTheDocument();
-    expect(within(dialog).getByText("A reason is required.")).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("radio", { name: /Meena HR/ }));
-    await userEvent.type(within(dialog).getByLabelText("Reason"), "Workload");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Assign" }));
-    expect(await screen.findByText("Approver changed.")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/rpc/reassign_request")!.body).toEqual({ p_request_id: ID, p_expected_version: 3, p_new_reviewer_id: "h1", p_reason: "Workload" });
+    await userEvent.click(await screen.findByRole("button", { name: "Give it to someone else" }));
+    const sheet = screen.getByRole("dialog", { name: "Give it to someone else" });
+    await userEvent.click(await within(sheet).findByRole("radio", { name: /Hema HR/ }));
+    expect(within(sheet).getAllByRole("radio")).toHaveLength(1);
+    await userEvent.type(within(sheet).getByRole("textbox", { name: /Reason/ }), "On leave");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Assign" }));
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/reassign_request")?.body).toMatchObject({ p_new_reviewer_id: "h1", p_reason: "On leave" }));
   });
 
   it("access denied reads plainly", async () => {
-    mockFetch({ ...session("hr"), "/rpc/open_request_for_review": () => fail(403, "ACCESS_DENIED", "denied") });
+    mockFetch({ ...session("hr"), "/rpc/get_review_request": () => fail(403, "ACCESS_DENIED") });
     wrap(<ApprovalDetail id={ID} />);
     expect(await screen.findByText("You cannot review this request.")).toBeInTheDocument();
   });

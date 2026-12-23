@@ -24,11 +24,12 @@ import {
   payloadRows,
   payloadText,
   reasonError,
-  reasonRequired,
   requestDates,
   requestTitle,
   returnReason,
-  reviewerPanel,
+  asksToTakeBack,
+  confirmsFirst,
+  groupOf,
   stamp,
   stateOf,
 } from "@/lib/requests";
@@ -218,21 +219,17 @@ describe("owner actions", () => {
 });
 
 describe("reviewer rules", () => {
-  it("panel per state", () => {
-    expect(reviewerPanel("under_review", true)).toBe("decide");
-    expect(reviewerPanel("withdrawal_pending", true)).toBe("withdrawal");
-    expect(reviewerPanel("cancellation_pending", true)).toBe("cancellation");
-    expect(reviewerPanel("under_review", false)).toBe("readonly");
-    expect(reviewerPanel("approved", true)).toBe("none");
-    expect(reviewerPanel("submitted", true)).toBe("none");
+  it("groups every kind of request", () => {
+    expect(["leave", "permission", "comp_off"].map(groupOf)).toEqual(["time_off", "time_off", "time_off"]);
+    expect(["wfh", "late_excuse", "correction", "outdoor", "punch_fix"].every((k) => groupOf(k) === "attendance")).toBe(true);
+    expect(groupOf("bank_details")).toBe("people_pay");
   });
-  it("reasons: reject/return/decline always; approve only for Admin fallback", () => {
-    expect(reasonRequired("reject", false)).toBe(true);
-    expect(reasonRequired("return", false)).toBe(true);
-    expect(reasonRequired("decline", false)).toBe(true);
-    expect(reasonRequired("approve", false)).toBe(false);
-    expect(reasonRequired("accept", false)).toBe(false);
-    expect(reasonRequired("approve", true)).toBe(true);
+  it("money and bank changes ask once more; taking one back does not", () => {
+    expect(confirmsFirst({ kind: "bank_details", state: "submitted" })).toBe(true);
+    expect(confirmsFirst({ kind: "leave", state: "submitted" })).toBe(false);
+    expect(confirmsFirst({ kind: "bank_details", state: "withdrawal_pending" })).toBe(false);
+    expect(asksToTakeBack("cancellation_pending")).toBe(true);
+    expect(asksToTakeBack("submitted")).toBe(false);
   });
   it("reasonError", () => {
     expect(reasonError("   ", true)).toBeTruthy();
