@@ -9,13 +9,14 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { duration, monthRange, todayIn } from "@/lib/attendance";
-import { type Paged, money } from "@/lib/people";
+import { type Paged, money, parseAmount } from "@/lib/people";
+import { caps } from "@/lib/roles";
 import { useSession } from "@/lib/session";
 import { rpc } from "@/lib/api";
 import { useRpc } from "@/lib/use-rpc";
 import { type Cell, buildXlsx } from "@/lib/xlsx";
-import { Banner, Button, EmptyState, ErrorState, KeyValue, LinkTabs, LoadingState, PageTitle, SectionCard, Sheet, StatusChip, TextField } from "../ui";
-import { useAction } from "../forms";
+import { Banner, Button, EmptyState, ErrorState, KeyValue, LinkTabs, LoadingState, PageTitle, SectionCard, Sheet, StatusChip, TextArea, TextField } from "../ui";
+import { type Saved, SheetForm, useAction } from "../forms";
 import type { MonthSummary } from "./employee-month";
 import { AdjustPaySheet, LateRuleCard } from "./hr-edit";
 import { MonthNav } from "./month-calendar";
@@ -37,8 +38,8 @@ export function lateRuleText(rule: MonthSummary["late_rule"]): string {
   return rule === "four_lates_half" ? "Every 4 late days cut half a day." : "Every 4 late days cut 1 day.";
 }
 
-/** Pay for the days so far; a server without the figure still sends the month's estimate. */
-export const payOf = (s: MonthSummary) => s.earned_so_far ?? s.estimated_pay ?? null;
+/** The final salary, else the pay for the days so far; a server without that figure still sends the month's estimate. */
+export const payOf = (s: MonthSummary) => s.final_amount ?? s.earned_so_far ?? s.estimated_pay ?? null;
 
 export function PayCard({ s, today, title = "Pay", noSalary, onRemove }: { s: MonthSummary; today: string; title?: string; noSalary: string; onRemove?: (id: string) => void }) {
   if (s.monthly_salary == null) {
@@ -49,7 +50,8 @@ export function PayCard({ s, today, title = "Pay", noSalary, onRemove }: { s: Mo
       </SectionCard>
     );
   }
-  const open = s.month.slice(0, 7) === today.slice(0, 7);
+  const final = s.final_amount != null;
+  const open = !final && s.month.slice(0, 7) === today.slice(0, 7);
   const cur = s.currency;
   const cuts: [string, number][] = [
     ["Unpaid leave", num(s.unpaid_without_permission_days) + num(s.unpaid_with_permission_days)],
@@ -59,14 +61,19 @@ export function PayCard({ s, today, title = "Pay", noSalary, onRemove }: { s: Mo
   ];
   return (
     <SectionCard>
-      <h2 className="text-body-md font-medium text-text-secondary">{open ? `${title} so far this month` : title}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-body-md font-medium text-text-secondary">{final ? "Final salary" : open ? `${title} so far this month` : title}</h2>
+        {s.finalised_at ? <StatusChip label="Final" tone="success" /> : final && <StatusChip label="Not final yet" tone="warning" />}
+      </div>
       <p className="text-headline-sm font-bold">{money(payOf(s), cur)}</p>
-      {s.paid_days != null && (
+      {final && s.final_note && <p className="mt-0.5 text-body-md">{s.final_note}</p>}
+      {!s.final_edited && s.paid_days != null && (
         <p className="text-body-md text-text-secondary">
           {dayCount(s.paid_days)} × {money(s.per_day_amount, cur)} a day
         </p>
       )}
       <div className="mt-3 border-t border-border">
+        {s.final_edited && <KeyValue k="Worked out from attendance" v={money(s.calculated_amount, cur)} />}
         <KeyValue k="Monthly salary" v={money(s.monthly_salary, cur)} />
         <KeyValue k="Days worked" v={dayCount(s.worked_days ?? s.present_days)} />
         {s.counted_days != null && <KeyValue k={open ? "Days so far, with days off" : "Days in the month"} v={dayCount(s.counted_days)} />}
@@ -115,10 +122,10 @@ export function MonthPay({ employeeId = null, now, canEdit = false }: { employee
       ) : !q.data ? (
         <LoadingState />
       ) : (
-        <PayCard s={q.data} today={today} title={employeeId ? "Pay" : "My pay"} noSalary={employeeId ? "Set the monthly salary to see the pay." : "Your monthly salary is not set yet. Ask HR."} onRemove={employeeId && canEdit ? remove : undefined} />
+        <PayCard s={q.data} today={today} title={employeeId ? "Pay" : "My pay"} noSalary={employeeId ? "Set the monthly salary to see the pay." : "Your monthly salary is not set yet. Ask HR."} onRemove={employeeId && canEdit && !q.data.finalised_at ? remove : undefined} />
       )}
       {a.error && <Banner>{a.error}</Banner>}
-      {employeeId && canEdit && q.data?.monthly_salary != null && (
+      {employeeId && canEdit && q.data?.monthly_salary != null && !q.data.finalised_at && (
         <Button variant="outlined" onClick={() => setAdding(true)}>
           Add a bonus or a cut
         </Button>
@@ -144,11 +151,11 @@ type PayRow = MonthSummary & {
   payslip_published?: boolean;
   paid_amount?: number | string | null;
 };
-type PaySheet = Paged<PayRow> & { totals?: { earned_so_far?: number | string; estimated_pay?: number | string; no_salary?: number } };
+type PaySheet = Paged<PayRow> & { totals?: { earned_so_far?: number | string; estimated_pay?: number | string; no_salary?: number; to_pay?: number | string; finalised?: number; not_final?: number } };
 
 export function salaryRows(rows: PayRow[]): Cell[][] {
   return [
-    ["ID", "Name", "Monthly salary", "Days worked", "Paid leave", "Unpaid leave", "Half days", "Permission", "Late", "Paid days", "Added", "Other cuts", "Pay"],
+    ["ID", "Name", "Monthly salary", "Days worked", "Paid leave", "Unpaid leave", "Half days", "Permission", "Late", "Paid days", "Added", "Other cuts", "From attendance", "Final pay", "Note"],
     ...rows.map((r): Cell[] => [
       r.employee.code,
       r.employee.name,
@@ -162,7 +169,9 @@ export function salaryRows(rows: PayRow[]): Cell[][] {
       r.paid_days == null ? "" : num(r.paid_days),
       num(r.additions),
       num(r.other_cuts),
+      ((worked) => (worked == null ? "" : num(worked)))(r.calculated_amount ?? r.earned_so_far ?? r.estimated_pay),
       payOf(r) == null ? "" : num(payOf(r)),
+      r.final_note ?? "",
     ]),
   ];
 }
@@ -172,14 +181,23 @@ export function PayrollSalary({ now }: { now?: Date }) {
   const today = todayIn(context?.org.timezone ?? "Asia/Kolkata", now);
   const [delta, setDelta] = useState(0);
   const [find, setFind] = useState("");
-  const [open, setOpen] = useState<PayRow | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [ask, setAsk] = useState<"finalise" | "reopen" | null>(null);
   const m = monthRange(today, delta);
   const q = useRpc<PaySheet>("get_month_deductions", { p_month: m.from, p_search: null, p_limit: 200, p_offset: 0 }, { keepPreviousData: false });
   const all = useMemo(() => [...(q.data?.rows ?? [])].sort((a, b) => a.employee.name.localeCompare(b.employee.name)), [q.data]);
   const term = find.trim().toLowerCase();
   const rows = term ? all.filter((r) => `${r.employee.name} ${r.employee.code}`.toLowerCase().includes(term)) : all;
+  const open = all.find((r) => r.employee.id === openId) ?? null;
+  const { isAdmin } = caps(context);
+  const finalised = q.data?.totals?.finalised ?? 0;
+  const notFinal = q.data?.totals?.not_final ?? 0;
   const unset = q.data?.totals?.no_salary ?? all.filter((r) => r.monthly_salary == null).length;
-  const total = q.data?.totals?.earned_so_far ?? all.reduce((n, r) => n + num(payOf(r)), 0);
+  const total = q.data?.totals?.to_pay ?? q.data?.totals?.earned_so_far ?? all.reduce((n, r) => n + num(payOf(r)), 0);
+  const refresh = async () => {
+    await q.mutate();
+    setAsk(null);
+  };
   const download = () => {
     const url = URL.createObjectURL(buildXlsx(m.label, salaryRows(all)));
     const a = document.createElement("a");
@@ -209,9 +227,25 @@ export function PayrollSalary({ now }: { now?: Date }) {
         ) : (
           <>
             <SectionCard>
-              <p className="text-body-md text-text-secondary">{delta === 0 ? "Total to pay so far" : "Total to pay"}</p>
-              <p className="text-headline-sm font-bold">{money(total)}</p>
-              <p className="text-body-sm text-text-secondary">Salary ÷ days in the month × paid days. Tap a name to see how it is worked out.</p>
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <div>
+                  <p className="text-body-md text-text-secondary">{delta === 0 && notFinal > 0 ? "Total to pay so far" : "Total to pay"}</p>
+                  <p className="text-headline-sm font-bold">{money(total)}</p>
+                </div>
+                {notFinal > 0 ? (
+                  <Button onClick={() => setAsk("finalise")}>Finalise {m.label}</Button>
+                ) : (
+                  finalised > 0 && <StatusChip label="Final" tone="success" />
+                )}
+              </div>
+              <p className="mt-2 text-body-sm text-text-secondary">
+                {notFinal > 0 ? "Worked out from attendance. Tap a name to check it or change the amount, then finalise the month." : "This month is final. Tap a name to correct one person."}
+              </p>
+              {isAdmin && finalised > 0 && (
+                <button type="button" onClick={() => setAsk("reopen")} className="mt-1 inline-flex min-h-10 items-center text-body-md font-semibold text-primary">
+                  Open the month again
+                </button>
+              )}
             </SectionCard>
             {unset > 0 && <Banner tone="info">{unset === 1 ? "1 person has" : `${unset} people have`} no monthly salary set. Set it in People → Pay.</Banner>}
             {(q.data.total ?? 0) > all.length && <Banner tone="info">Showing the first {all.length} of {q.data.total} people.</Banner>}
@@ -219,12 +253,13 @@ export function PayrollSalary({ now }: { now?: Date }) {
             <ul aria-label="Salary list" className="panel divide-y divide-border overflow-hidden p-0">
               {rows.map((r) => (
                 <li key={r.employee.id}>
-                  <button type="button" onClick={() => setOpen(r)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunken sm:px-5">
+                  <button type="button" onClick={() => setOpenId(r.employee.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunken sm:px-5">
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-semibold">{r.employee.name}</span>
                       <span className="block text-body-sm text-text-secondary">
                         Worked {dayCount(r.worked_days ?? r.present_days)}
                         {num(r.cut_days) > 0 ? ` · ${dayCount(r.cut_days)} not paid` : ""}
+                        {r.final_edited ? " · Changed by hand" : ""}
                       </span>
                     </span>
                     {r.payslip_published && <StatusChip label="Payslip sent" tone="success" />}
@@ -238,10 +273,15 @@ export function PayrollSalary({ now }: { now?: Date }) {
           </>
         )}
       </div>
+      {ask === "finalise" && <FinaliseSheet month={m.from} label={m.label} running={delta === 0} people={notFinal} onClose={() => setAsk(null)} onSaved={refresh} />}
+      {ask === "reopen" && <ReopenSheet month={m.from} label={m.label} onClose={() => setAsk(null)} onSaved={refresh} />}
       {open && (
-        <Sheet title={open.employee.name} onClose={() => setOpen(null)}>
+        <Sheet title={open.employee.name} onClose={() => setOpenId(null)}>
           <div className="flex flex-col gap-3">
             <PayCard s={open} today={today} title={`Pay for ${m.label}`} noSalary="No monthly salary is set. Open the person and set it in Pay." />
+            {open.monthly_salary != null && (isAdmin || open.employee.id !== context?.employee?.id) && (
+              <FinalSalaryForm key={`${open.employee.id}:${open.final_version ?? 0}`} row={open} onSaved={async () => void (await q.mutate())} />
+            )}
             {open.paid_amount != null && <KeyValue k="Amount on the payslip" v={money(open.paid_amount, open.currency)} />}
             <Link href={`/employees/${open.employee.id}`} className="press inline-flex min-h-12 items-center justify-center rounded-button border border-border font-semibold text-primary">
               Open {open.employee.name}
@@ -250,5 +290,92 @@ export function PayrollSalary({ now }: { now?: Date }) {
         </Sheet>
       )}
     </>
+  );
+}
+
+/** One person's final salary: starts as the calculated amount, changed with a note. */
+function FinalSalaryForm({ row, onSaved }: { row: PayRow; onSaved: () => Promise<void> }) {
+  const worked = row.calculated_now ?? row.calculated_amount ?? row.estimated_pay;
+  const [amount, setAmount] = useState(String(row.final_amount ?? row.estimated_pay ?? ""));
+  const [note, setNote] = useState("");
+  const a = useAction();
+  const moved = !!row.finalised_at && num(row.calculated_now) !== num(row.calculated_amount);
+  const save = (value: number | null) =>
+    void a.run(async () => {
+      await rpc("save_final_salary", { p_employee_id: row.employee.id, p_month: row.month, p_amount: value, p_note: note.trim() || null, p_expected_version: row.final_version ?? 0 });
+      await onSaved();
+    }, "Could not save the salary.");
+  return (
+    <form
+      noValidate
+      aria-label="Final salary"
+      className="panel flex flex-col gap-3 p-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const n = parseAmount(amount);
+        if (n == null) return a.setError("Enter an amount, like 25000.");
+        if (note.trim().length < 3) return a.setError("Say why, in a few words.");
+        save(Number(n));
+      }}
+    >
+      {a.error && <Banner>{a.error}</Banner>}
+      {moved && <Banner tone="info">Attendance or salary changed after this month was finalised. It would now be {money(row.calculated_now, row.currency)}.</Banner>}
+      <TextField label="Final salary (₹)" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} error={a.fields.amount} />
+      <TextField label={row.finalised_at ? "Reason for the change" : "Why it is different"} hint={`${row.employee.name.split(" ")[0]} sees this note.`} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} error={a.fields.note} />
+      <Button type="submit" busy={a.busy}>
+        Save final salary
+      </Button>
+      {(row.final_edited || moved) && (
+        <Button type="button" variant="text" disabled={a.busy} onClick={() => (row.finalised_at && note.trim().length < 3 ? a.setError("Say why, in a few words.") : save(null))}>
+          Use the calculated {money(worked, row.currency)}
+        </Button>
+      )}
+      {row.final_by && row.final_edited && <p className="text-body-sm text-text-secondary">Last changed by {row.final_by}.</p>}
+    </form>
+  );
+}
+
+function FinaliseSheet({ month, label, running, people, onClose, onSaved }: { month: string; label: string; running: boolean; people: number } & Saved) {
+  const a = useAction();
+  return (
+    <SheetForm
+      title={`Finalise ${label}`}
+      submit={`Finalise ${people} ${people === 1 ? "salary" : "salaries"}`}
+      busy={a.busy}
+      error={a.error}
+      onClose={onClose}
+      onSubmit={() =>
+        void a.run(async () => {
+          await rpc("finalise_pay_month", { p_month: month });
+          await onSaved();
+        }, "Could not finalise the month.")
+      }
+    >
+      {running && <Banner tone="warning">This month is not over. The days left are counted as worked.</Banner>}
+      <p className="text-body-md text-text-secondary">The amounts are fixed and everyone sees their final salary. Later attendance changes will not move them. You can still correct one person, with a reason.</p>
+    </SheetForm>
+  );
+}
+
+function ReopenSheet({ month, label, onClose, onSaved }: { month: string; label: string } & Saved) {
+  const [reason, setReason] = useState("");
+  const a = useAction();
+  return (
+    <SheetForm
+      title={`Open ${label} again`}
+      submit="Open the month"
+      busy={a.busy}
+      error={a.error}
+      onClose={onClose}
+      onSubmit={() =>
+        void a.run(async () => {
+          await rpc("reopen_pay_month", { p_month: month, p_reason: reason.trim() });
+          await onSaved();
+        }, "Could not open the month.")
+      }
+    >
+      <p className="text-body-md text-text-secondary">Salaries follow attendance again until you finalise the month. Amounts changed by hand stay.</p>
+      <TextArea label="Reason" rows={2} maxLength={300} value={reason} onChange={setReason} error={a.fields.reason} />
+    </SheetForm>
   );
 }

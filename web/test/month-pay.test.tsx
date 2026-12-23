@@ -98,8 +98,48 @@ describe("Pay from days worked", () => {
     expect(screen.getByText(/Every 4 late days cut half a day/)).toBeInTheDocument();
   });
 
+  it("HR changes one salary with a note, then finalises the month", async () => {
+    const user = userEvent.setup();
+    let row = person("E2", "Ravi K");
+    let totals: Record<string, unknown> = { to_pay: 12000, not_final: 1, finalised: 0 };
+    const calls = mockFetch({
+      "/rpc/get_session_context": () => ok(ctx("hr")),
+      "/rpc/get_month_deductions": () => ok({ rows: [row], total: 1, limit: 200, offset: 0, totals }),
+      "/rpc/save_final_salary": () => ((row = person("E2", "Ravi K", { final_amount: 25000, final_edited: true, final_note: "Agreed", calculated_amount: 28000, final_version: 1 })), (totals = { to_pay: 25000, not_final: 1, finalised: 0 }), ok({})),
+      "/rpc/finalise_pay_month": () => ((totals = { to_pay: 25000, not_final: 0, finalised: 1 }), ok({ finalised: 1 })),
+    });
+    wrap(<PayrollSalary now={NOW} />);
+    await user.click(await screen.findByRole("button", { name: /Ravi K/ }));
+    const form = within(screen.getByRole("form", { name: "Final salary" }));
+    const amount = form.getByLabelText("Final salary (₹)");
+    expect(amount).toHaveValue("28000");
+    await user.clear(amount);
+    await user.type(amount, "25,000");
+    await user.click(form.getByRole("button", { name: "Save final salary" }));
+    expect(form.getByText("Say why, in a few words.")).toBeInTheDocument();
+    await user.type(form.getByLabelText("Why it is different"), "Agreed");
+    await user.click(form.getByRole("button", { name: "Save final salary" }));
+    expect(await screen.findByText("Worked out from attendance")).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/rpc/save_final_salary")!.body).toEqual({ p_employee_id: "E2", p_month: "2026-11-01", p_amount: 25000, p_note: "Agreed", p_expected_version: 0 });
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(screen.getByRole("button", { name: /^Finalise/ }));
+    expect(screen.getByText(/This month is not over/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Finalise 1 salary" }));
+    expect(await screen.findByText(/This month is final/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open the month again" })).not.toBeInTheDocument(); // Admin only
+  });
+
+  it("a final month shows the final salary, and takes no more bonuses", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("hr")), "/rpc/get_month_summary": () => ok(pay({ final_amount: 25000, final_edited: true, final_note: "Agreed", calculated_amount: 28000, finalised_at: "2026-12-01T05:00:00Z" })) });
+    wrap(<MonthPay employeeId="e2" canEdit now={NOW} />);
+    expect(await screen.findByText("Final salary")).toBeInTheDocument();
+    expect(screen.getByText("₹25,000")).toBeInTheDocument();
+    expect(screen.getByText("Agreed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a bonus or a cut" })).not.toBeInTheDocument();
+  });
+
   it("the Excel rows carry numbers", () => {
-    expect(salaryRows([person("E2", "Ravi K")])[1]).toEqual(["E2", "Ravi K", 30000, 8, 1, 1, 0, 0, 1, 12, 0, 0, 12000]);
+    expect(salaryRows([person("E2", "Ravi K")])[1]).toEqual(["E2", "Ravi K", 30000, 8, 1, 1, 0, 0, 1, 12, 0, 0, 12000, 12000, ""]);
   });
 });
 

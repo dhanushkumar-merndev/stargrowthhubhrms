@@ -52,6 +52,16 @@ export type MonthSummary = {
   counted_days?: number;
   paid_days?: number | string;
   no_shift_days?: number;
+  /** The final salary, once HR or an Admin set it or finalised the month. */
+  final_amount?: number | string | null;
+  final_edited?: boolean;
+  final_note?: string | null;
+  finalised_at?: string | null;
+  /** What attendance gave when it was set, and (payroll only) what it gives now. */
+  calculated_amount?: number | string | null;
+  calculated_now?: number | string | null;
+  final_version?: number;
+  final_by?: string | null;
   earned_so_far?: number | string | null;
 };
 
