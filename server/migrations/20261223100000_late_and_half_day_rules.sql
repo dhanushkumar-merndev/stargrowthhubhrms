@@ -31,6 +31,9 @@ alter table hrms.shift_versions add column later_shift_id uuid,
 
 -- The three shifts the company works, where they are missing, and the later
 -- start of the 9:00 shift.
+-- Published versions are locked against edits; the update below only fills the
+-- new column. (Outside the loop: a table that is being read cannot be altered.)
+alter table hrms.shift_versions disable trigger shift_versions_guard;
 do $$
 declare
   v_org record;
@@ -67,15 +70,13 @@ begin
       if v_s.n = 1 then v_ten := v_id; end if;
     end loop;
     if v_ten is not null then
-      -- Published versions are locked against edits; this only fills the new column.
-      alter table hrms.shift_versions disable trigger shift_versions_guard;
       update hrms.shift_versions set later_shift_id = v_ten
       where org_id = v_org.id and start_local = '09:00' and end_local = '18:00' and shift_id <> v_ten;
-      alter table hrms.shift_versions enable trigger shift_versions_guard;
     end if;
   end loop;
 end;
 $$;
+alter table hrms.shift_versions enable trigger shift_versions_guard;
 
 -- The hours of the later shift when this day moves to it, else no row: in after
 -- the grace of the own shift but inside the grace of the later one, and still
