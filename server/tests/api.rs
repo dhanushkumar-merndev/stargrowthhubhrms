@@ -1230,14 +1230,14 @@ async fn background_jobs_run_once_per_interval() {
         .execute(&t.pool)
         .await
         .unwrap();
-    let first = hrms_server::jobs::run_due(&t.pool).await;
+    let first = hrms_server::jobs::run_due(&t.pool, None).await;
     for name in ["maintenance.tick", "live_events.purge", "sessions.purge"] {
         assert!(
             first.contains(&name),
             "{name} should run on start: {first:?}"
         );
     }
-    let second = hrms_server::jobs::run_due(&t.pool).await;
+    let second = hrms_server::jobs::run_due(&t.pool, None).await;
     assert!(
         second.is_empty(),
         "nothing is due a second time: {second:?}"
@@ -2591,6 +2591,62 @@ async fn files_upload_validate_store_and_download() {
         .upload(Some(&emp), "filename=a.pdf", "application/pdf", pdf.clone())
         .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST, "class is required");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn deleted_payslips_leave_the_list_and_the_storage() {
+    let (store, dir) = temp_store();
+    let Some(t) = setup_with(Some(store.clone())).await else {
+        eprintln!("SKIP: HRMS_TEST_DATABASE_URL not set");
+        return;
+    };
+    let admin = t.admin().await;
+    let (asha, _) = t.employee(&admin, "F009").await;
+    let month: String = sqlx::query_scalar(
+        "select to_char(hrms.org_today(id), 'YYYY-MM-01') from hrms.organizations limit 1",
+    )
+    .fetch_one(&t.pool)
+    .await
+    .unwrap();
+    let q = format!("class=payslip&filename=p.pdf&owner_employee_id={asha}&salary_month={month}");
+    let bad = t
+        .upload(Some(&admin), &q, "application/pdf", b"not a pdf".to_vec())
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", bad.body);
+    let r = t
+        .upload(Some(&admin), &q, "application/pdf", test_pdf(""))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(count_files(&dir), 1);
+
+    let list = json!({ "p_employee_id": asha });
+    let r = t.rpc("list_payslip_uploads", list.clone(), &admin).await;
+    let slip = r.body["data"]["rows"][0].clone();
+    let r = t
+        .rpc(
+            "remove_payslip",
+            json!({ "p_payslip_id": slip["payslip_id"], "p_reason": "Wrong file", "p_expected_version": slip["version"] }),
+            &admin,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = t.rpc("list_payslip_uploads", list, &admin).await;
+    assert_eq!(r.body["data"]["total"], 0, "{}", r.body);
+
+    hrms_server::jobs::purge_files(&t.pool, &store)
+        .await
+        .unwrap();
+    assert_eq!(count_files(&dir), 0, "the file is gone from storage");
+    let left: i64 = sqlx::query_scalar(
+        "select count(*) from hrms.file_purge_queue q join hrms.file_versions v on v.id = q.file_version_id
+         join hrms.file_records r on r.id = v.file_record_id where r.owner_employee_id = $1",
+    )
+    .bind(asha)
+    .fetch_one(&t.pool)
+    .await
+    .unwrap();
+    assert_eq!(left, 0, "and from the queue");
     let _ = std::fs::remove_dir_all(dir);
 }
 

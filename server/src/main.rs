@@ -65,7 +65,6 @@ async fn main() {
         }
         tracing::info!("attendance machine ingest enabled");
     }
-    hrms_server::jobs::spawn(pool.clone());
     let vapid = match hrms_server::push::Vapid::from_lookup(|k| std::env::var(k).ok()) {
         Ok(v) => v,
         Err(e) => {
@@ -105,6 +104,7 @@ async fn main() {
     if store.is_none() {
         tracing::warn!("file storage is off (set S3_*, R2_* or FILE_STORE_DIR)");
     }
+    hrms_server::jobs::spawn(pool.clone(), store.clone());
     let state = AppState::new(config, Some(Db { pool, catalog }))
         .with_store(store)
         .with_vapid_public_key(vapid_public_key);

@@ -431,7 +431,7 @@ export function PayrollUploads({ now = new Date() }: { now?: Date }) {
                       Edit
                     </Button>
                   )}
-                  {(r.current_file_version_id || r.versions.some((v) => v.state === "validated" || v.state === "superseded")) && (
+                  {(r.current_file_version_id || r.versions.some((v) => !["deleted", "deletion_pending", "archived"].includes(v.state))) && (
                     <Button variant="text" className="text-error" aria-label={`Delete ${r.employee.name}, ${monthLabel(r.salary_month)}`} onClick={() => setChange({ row: r, what: "delete" })}>
                       Delete
                     </Button>

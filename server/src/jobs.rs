@@ -1,6 +1,6 @@
 //! Background jobs. Each tick asks Postgres whether a job is due
 //! (`internal_job_claim`), so timing survives restarts and never double-runs.
-//! Jobs that need later phases (Web Push outbox, R2 file purge, holiday feed,
+//! Jobs that need later phases (Web Push outbox, holiday feed,
 //! Google Sheets) are added by those phases.
 
 use std::time::Duration;
@@ -9,7 +9,15 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{db, error::ApiResult};
+use crate::{
+    db,
+    error::{ApiError, ApiResult},
+    storage::Store,
+};
+
+/// Where uploads are kept; the same name `internal_finish_upload_prepare` gives.
+const FILES_BUCKET: &str = "hrms-files";
+const FILES_PURGE: &str = "files.purge";
 
 #[derive(Debug, Clone, Copy)]
 pub struct Job {
@@ -41,6 +49,11 @@ pub const JOBS: &[Job] = &[
         every_secs: 3600,
         not_before_utc: None,
     },
+    Job {
+        name: FILES_PURGE,
+        every_secs: 15 * 60,
+        not_before_utc: None,
+    },
 ];
 
 async fn claim(pool: &PgPool, job: &Job) -> ApiResult<bool> {
@@ -57,7 +70,39 @@ async fn claim(pool: &PgPool, job: &Job) -> ApiResult<bool> {
     Ok(won)
 }
 
-async fn execute(pool: &PgPool, name: &str) -> ApiResult<Value> {
+/// Deletes the files of removed payslips and documents from storage. One that
+/// cannot be deleted stays in the queue for the next run.
+pub async fn purge_files(pool: &PgPool, store: &Store) -> ApiResult<Value> {
+    let claimed = db::service_call(pool, "internal_file_purge_claim", json!({})).await?;
+    let mut gone: Vec<i64> = Vec::new();
+    let mut failed = 0;
+    for item in claimed.as_array().into_iter().flatten() {
+        let (Some(id), Some(key)) = (item["id"].as_i64(), item["key"].as_str()) else {
+            continue;
+        };
+        match store.delete(FILES_BUCKET, key).await {
+            Ok(()) => gone.push(id),
+            Err(e) => {
+                failed += 1;
+                tracing::warn!(queue_id = id, error = %e, "file not deleted from storage");
+            }
+        }
+    }
+    if !gone.is_empty() {
+        db::service_call(pool, "internal_file_purge_done", json!({ "p_ids": gone })).await?;
+    }
+    if failed > 0 {
+        let mut e = ApiError::internal();
+        e.message = format!("{failed} files could not be deleted from storage");
+        return Err(e);
+    }
+    Ok(json!({ "deleted": gone.len() }))
+}
+
+async fn execute(pool: &PgPool, store: Option<&Store>, name: &str) -> ApiResult<Value> {
+    if let (FILES_PURGE, Some(store)) = (name, store) {
+        return purge_files(pool, store).await;
+    }
     let rid = Uuid::new_v4();
     let sql = match name {
         "maintenance.tick" => "select public.internal_maintenance_tick()",
@@ -96,12 +141,15 @@ async fn done(pool: &PgPool, name: &str, result: &ApiResult<Value>) {
 }
 
 /// Runs every due job once. Returns the names that ran.
-pub async fn run_due(pool: &PgPool) -> Vec<&'static str> {
+pub async fn run_due(pool: &PgPool, store: Option<&Store>) -> Vec<&'static str> {
     let mut ran = Vec::new();
     for job in JOBS {
+        if job.name == FILES_PURGE && store.is_none() {
+            continue;
+        }
         match claim(pool, job).await {
             Ok(true) => {
-                let result = execute(pool, job.name).await;
+                let result = execute(pool, store, job.name).await;
                 match &result {
                     Ok(v) => tracing::info!(job = job.name, detail = %v, "job done"),
                     Err(e) => tracing::warn!(job = job.name, code = %e.code, "job failed"),
@@ -117,13 +165,13 @@ pub async fn run_due(pool: &PgPool) -> Vec<&'static str> {
 }
 
 /// Checks for due jobs every minute until the process exits.
-pub fn spawn(pool: PgPool) {
+pub fn spawn(pool: PgPool, store: Option<Store>) {
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(60));
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             every.tick().await;
-            run_due(&pool).await;
+            run_due(&pool, store.as_ref()).await;
         }
     });
 }

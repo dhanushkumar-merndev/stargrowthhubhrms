@@ -183,6 +183,21 @@ describe("Payroll uploads", () => {
     expect(calls.find((c) => c.path === "/rpc/get_month_summary")!.body).toEqual({ p_employee_id: "e2", p_month: "2026-10-01" });
   });
 
+  it("a failed upload can be deleted too, a deleted or archived one cannot", async () => {
+    const version = (state: string) => ({ id: state, version_no: 1, state, size_bytes: null, filename: "p.pdf", created_at: "2026-11-01T00:00:00Z", published_at: null, validation_error: null, replace_reason: null });
+    const row = (state: string, name: string) => ({ ...slip(null), payslip_id: state, employee: { id: state, code: state, name }, versions: [version(state)] });
+    const rows = [row("rejected", "Failed One"), row("requested", "Stuck One"), row("archived", "Old One")];
+    mockFetch({
+      ...session("hr"),
+      "/rpc/list_employees": () => ok({ rows: [emp], total: 1, limit: 8, offset: 0 }),
+      "/rpc/list_payslip_uploads": () => ok({ rows, total: rows.length, limit: 20, offset: 0 }),
+    });
+    wrap(<PayrollUploads now={NOW} />);
+    expect(await screen.findByRole("button", { name: "Delete Failed One, October 2026" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete Stuck One, October 2026" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete Old One, October 2026" })).not.toBeInTheDocument();
+  });
+
   it("a payslip can be corrected and deleted", async () => {
     const user = userEvent.setup();
     let rows = [{ ...slip("fv1"), published_at: "2026-11-01T00:00:00Z", net_amount: 25000 }];
