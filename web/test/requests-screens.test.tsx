@@ -282,7 +282,7 @@ describe("Approvals", () => {
     mockFetch({ ...session("hr"), ...summary, "/rpc/list_request_center": () => ok([card(1, { medical: true, proof_missing: true, attendance_conflicts: 1 })]) });
     wrap(<Approvals />);
     expect(await screen.findByText("No medical certificate was added.")).toBeInTheDocument();
-    expect(screen.getByText(/Already has attendance on 1 of these day\./)).toBeInTheDocument();
+    expect(screen.getByText(/Already has attendance on one of these days\./)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Approve/ })).toBeDisabled();
   });
 

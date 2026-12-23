@@ -5,7 +5,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import { hasPreviousAppPage } from "@/lib/back-navigation";
 import { Glyph } from "./glyphs";
 import { Icon, hasIcon } from "./icons";
@@ -383,13 +383,24 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 
 /** dialogs.dart: bottom sheet on phones, centred dialog on wider screens. */
 export function Sheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
+  // Keyboard focus moves into the sheet, so that Escape and Tab work in it, and back when it closes.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    if (!box.current?.contains(before)) box.current?.focus({ preventScroll: true });
+    return () => {
+      if (before?.isConnected && (document.activeElement === document.body || !document.activeElement)) before.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <div
+      ref={box}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="fixed inset-0 z-50 flex items-end justify-center appear bg-[#2b1a17]/45 backdrop-blur-[5px] sm:items-center"
+      className="fixed inset-0 z-50 flex items-end justify-center outline-none appear bg-[#2b1a17]/45 backdrop-blur-[5px] sm:items-center"
     >
       <div className="rise max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-[24px] border border-border bg-surface px-5 pb-[calc(24px+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-[24px] sm:px-6 sm:pb-6">
         <div className="sticky top-0 z-10 mb-4 flex items-center justify-between gap-3 border-b border-border bg-surface py-3.5">

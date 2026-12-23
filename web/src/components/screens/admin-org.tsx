@@ -566,6 +566,7 @@ type TeamRow = OrgStructure["teams"][number] & { manager?: { id: string; name: s
 type DeptRow = OrgStructure["departments"][number];
 type Structure = Omit<OrgStructure, "teams"> & { teams: TeamRow[] };
 
+const teamCount = (n: number) => `${n} ${n === 1 ? "team" : "teams"}`;
 const peopleCount = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
 function TeamLine({ team, onOpen }: { team: TeamRow; onOpen: () => void }) {
@@ -633,7 +634,7 @@ export function Companies({ now = new Date() }: { now?: Date }) {
                   </ul>
                 </section>
               )}
-              <div className="grid items-start gap-3 lg:grid-cols-2">
+              <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-2">
                 {companies.map((d) => {
                   const teams = s.teams.filter((t) => t.department_id === d.id && !t.replaced);
                   const n = teams.reduce((x, t) => x + (t.member_count ?? 0), 0);
@@ -648,7 +649,7 @@ export function Companies({ now = new Date() }: { now?: Date }) {
                           <span className="min-w-0 flex-1">
                             <span className="block text-[16px] font-semibold tracking-[-0.01em]">{d.name}</span>
                             <span className="block text-body-sm text-text-secondary">
-                              {teams.filter((t) => t.active).length} teams · {peopleCount(n)}
+                              {teamCount(teams.filter((t) => t.active).length)} · {peopleCount(n)}
                             </span>
                           </span>
                           {!d.active && <StatusChip label="Off" tone="neutral" />}

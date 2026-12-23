@@ -43,7 +43,7 @@ export class LiveClient {
   private readonly factory: SourceFactory;
   private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
 
-  constructor(factory: SourceFactory, schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout) {
+  constructor(factory: SourceFactory, schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = (fn, ms) => setTimeout(fn, ms)) { // a bare setTimeout throws when called as this.schedule()
     this.factory = factory;
     this.schedule = schedule;
   }

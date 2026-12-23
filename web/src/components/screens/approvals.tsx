@@ -195,7 +195,7 @@ function ApprovalCard({ r, tz, problem, busy, link = true, onApprove, onReject, 
       )}
       {conflicts > 0 && (
         <Banner tone="warning">
-          Already has attendance on {conflicts} of these day{conflicts === 1 ? "" : "s"}. Reject it and ask for other dates.
+          Already has attendance on {conflicts === 1 ? "one of these days" : `${conflicts} of these days`}. Reject it and ask for other dates.
         </Banner>
       )}
       {!waiting && r.decision_note && <p className="text-body-md text-text-secondary">Reason: {r.decision_note}</p>}
@@ -507,7 +507,7 @@ export function Approvals() {
         ) : rows.length === 0 ? (
           <EmptyState art={done || active ? "fact_check" : "task_alt"} title={active ? "No requests match" : done ? "Nothing decided yet" : "All done"} body={active || done ? "" : "Nothing is waiting for you."} />
         ) : (
-          <ul ref={list} aria-label={done ? "Decided requests" : "Waiting requests"} className="grid gap-3.5 md:grid-cols-2 xl:grid-cols-3">
+          <ul ref={list} aria-label={done ? "Decided requests" : "Waiting requests"} className="grid grid-cols-1 gap-3.5 md:grid-cols-2 xl:grid-cols-3">
             {rows.map((r) => (
               <li key={r.id}>
                 <ApprovalCard r={r} tz={tz} problem={failed[r.id]?.text} onApprove={calm(() => deciding.approve(r))} onReject={() => deciding.reject(r, failed[r.id]?.reason)} onPaid={c.isAdmin ? () => setPaying(r) : undefined} />
