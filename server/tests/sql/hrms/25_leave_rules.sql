@@ -98,6 +98,7 @@ create temporary table wd as select w.*, row_number() over (order by shift_date)
   where employee_id = test.emp('EMP01') and is_required and shift_date between pg_temp.m() and (pg_temp.m() + interval '1 month - 1 day')::date;
 insert into hrms.attendance_sessions (org_id, employee_id, schedule_instance_id, shift_date, state, effective_in_at, effective_out_at)
 select org_id, employee_id, id, shift_date, 'closed', start_at + case when n <= 4 then interval '54 minutes' else interval '0' end, end_at from wd where n <> 10;
+insert into hrms.pay_rules (org_id, from_month, late_rule) values (pg_temp.org(), date '2000-01-01', 'time');
 select test.eq((pg_temp.pay('EMP01', pg_temp.m()) ->> 'late_penalty_days')::numeric,
   round((select sum(54 * 60 / extract(epoch from (end_at - start_at))) from wd where n <= 4), 2), 'RULE-030 late: only the time missed is cut');
 insert into hrms.pay_rules (org_id, from_month, late_rule) values (pg_temp.org(), pg_temp.m(), 'four_lates');
@@ -111,9 +112,12 @@ select pg_temp.org(), test.emp('EMP01'), wd.shift_date, start_at + interval '3 h
 from wd join hrms.requests q on q.kind = 'permission' and q.target_shift_date = wd.shift_date;
 select test.eq((pg_temp.pay('EMP01', pg_temp.m()) ->> 'permission_days')::numeric,
   round((select 54 * 60 / extract(epoch from (end_at - start_at)) from wd where n = 6), 2), 'RULE-033 permission hours are cut, not on a day already unpaid');
--- HR marks the morning of the missed day as a half day: half of it stays unpaid.
+-- HR marks the morning of the missed day as a half day: that half is cut as a
+-- half day, the other half as an absence. The day is never cut more than once.
 insert into hrms.half_day_marks (org_id, employee_id, work_date, half, reason, marked_by) select pg_temp.org(), test.emp('EMP01'), shift_date, 'first', 'Agreed with HR', test.emp('HR01') from wd where n = 10;
 select test.eq((pg_temp.pay('EMP01', pg_temp.m()) ->> 'unpaid_without_permission_days')::numeric, 0.5, 'RULE-034 a half day marked by HR counts');
+select test.eq((pg_temp.pay('EMP01', pg_temp.m()) ->> 'half_day_cut_days')::numeric, 0.5, 'RULE-034 and the marked half is not paid');
+select test.eq((pg_temp.pay('EMP01', pg_temp.m()) ->> 'cut_days')::numeric - (pg_temp.pay('EMP01', pg_temp.m()) ->> 'permission_days')::numeric, 1.0, 'RULE-034 one missed day is one day');
 delete from hrms.half_day_marks where employee_id = test.emp('EMP01');
 
 -- ---- HR and Admin change anything

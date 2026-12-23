@@ -91,8 +91,15 @@ describe("Pay from days worked", () => {
     expect(calls.find((c) => c.path === "/rpc/remove_pay_adjustment")!.body).toEqual({ p_id: "a1" });
   });
 
+  it("4 lates cut half a day, and half days have their own line", async () => {
+    mockFetch({ "/rpc/get_session_context": () => ok(ctx("employee")), "/rpc/get_month_summary": () => ok(pay({ late_rule: "four_lates_half", late_penalty_days: 0.5, half_days: 1, half_day_cut_days: 0.5 })) });
+    wrap(<MonthPay now={NOW} />);
+    expect(await screen.findByText("Half days")).toBeInTheDocument();
+    expect(screen.getByText(/Every 4 late days cut half a day/)).toBeInTheDocument();
+  });
+
   it("the Excel rows carry numbers", () => {
-    expect(salaryRows([person("E2", "Ravi K")])[1]).toEqual(["E2", "Ravi K", 30000, 8, 1, 1, 0, 1, 12, 0, 0, 12000]);
+    expect(salaryRows([person("E2", "Ravi K")])[1]).toEqual(["E2", "Ravi K", 30000, 8, 1, 1, 0, 0, 1, 12, 0, 0, 12000]);
   });
 });
 

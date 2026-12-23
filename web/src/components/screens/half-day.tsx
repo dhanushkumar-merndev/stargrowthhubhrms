@@ -1,8 +1,8 @@
 "use client";
 
 // HR and Admin mark a half day for someone: the first half or the second half
-// of a working day. The marked half is excused, so the person is expected only
-// for the other half. Taking it back keeps a record of who did it.
+// of a working day. The person is expected only for the other half, and half a
+// day's salary is cut. Taking it back keeps a record of who did it.
 
 import { useState } from "react";
 import { ApiError, rpc } from "@/lib/api";
@@ -39,7 +39,7 @@ export function HalfDayNotice({ date }: { date: string }) {
   const works = h.half === "first" ? "afternoon" : "morning";
   return (
     <Banner tone="info">
-      <strong>Half day: {halfLabel(h.half).toLowerCase()} is off.</strong> You are expected in the {works} only.
+      <strong>Half day: {halfLabel(h.half).toLowerCase()} is off.</strong> You are expected in the {works} only. Half a day&apos;s salary is cut.
       {h.marked_by ? ` Marked by ${h.marked_by}.` : ""} {h.reason}
     </Banner>
   );

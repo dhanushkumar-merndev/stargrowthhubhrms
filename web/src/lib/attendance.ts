@@ -35,6 +35,10 @@ export interface DayRow {
   permission?: { from_at: string; to_at: string } | null;
   /** A half day HR marked. */
   half_day_mark?: "first" | "second" | null;
+  /** Only one half of the shift was worked: half the day is not paid. */
+  missed_half?: boolean;
+  /** In late, so the day runs on the later shift (9-6 staff on 10-7). */
+  later_start?: boolean;
   /** Leave asked for a day that is not covered by approved leave. */
   leave_request?: { id: string; state: string; category: "paid" | "unpaid" | "medical" | null; name: string } | null;
 }
@@ -83,16 +87,16 @@ export function dayKinds(r: DayRow): DayKind[] {
   if (r.status === "leave") out.push(cat);
   else if (r.status === "holiday") out.push("holiday");
   else if (r.leave_slots === 1 || r.leave_slots === 2) out.push("half");
-  else if (r.half_day_mark) out.push("half");
+  else if (r.half_day_mark || r.missed_half) out.push("half");
   if (r.permission) out.push("permission");
-  if (r.status === "present" || r.status === "in_progress") out.push(r.is_late && !r.late_excused ? "late" : "present");
+  if (r.status === "present" || r.status === "in_progress") out.push(r.is_late && !r.late_excused && !r.missed_half ? "late" : "present");
   else if (r.status === "absent") out.push("unpaid");
   else if (r.status === "needs_correction") out.push("absent");
   else if (r.status === "not_yet_in") out.push("late");
   return out;
 }
 
-export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_late" | "leave_category">): { label: string; tone: Tone } {
+export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_late" | "leave_category" | "missed_half">): { label: string; tone: Tone } {
   const src = r.effective_source;
   switch (r.status) {
     case "upcoming":
@@ -102,6 +106,7 @@ export function dayStatus(r: Pick<DayRow, "status" | "effective_source" | "is_la
     case "present":
       if (src === "outside") return { label: "Outside work", tone: "success" };
       if (src === "wfh") return { label: "Work from home", tone: "success" };
+      if (r.missed_half) return { label: "Half day", tone: "warning" };
       return r.is_late ? { label: "Present · late", tone: "warning" } : { label: "Present", tone: "success" };
     case "in_progress":
       return { label: "In progress", tone: "info" };

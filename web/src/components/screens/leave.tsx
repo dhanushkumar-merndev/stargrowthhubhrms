@@ -224,7 +224,7 @@ export function LeaveApply({ editId, initialType, half: halfTile = false, now = 
     setKept(p.attachment_file_version_id ? String(p.attachment_file_version_id) : null);
   }, [existing.data, today]);
 
-  const halfType = halfTile ? halfDayType(types.data ?? [], bal) : undefined;
+  const halfType = halfTile ? halfDayType(types.data ?? []) : undefined;
   const typeId = halfTile ? (halfType?.id ?? "") : pickedType;
   const type = types.data?.find((t) => t.id === typeId);
   const single = start === end;
@@ -387,7 +387,7 @@ export function LeaveApply({ editId, initialType, half: halfTile = false, now = 
             {half && (
               <p className="-mt-1 text-body-sm text-text-secondary">
                 {slots.start === "AM" ? "Off in the morning, at work in the afternoon." : "At work in the morning, off in the afternoon."}
-                {halfTile && type && (type.paid ? " Uses half a day of your paid leave." : " No paid leave is left, so half a day's salary is cut.")}
+                {halfTile && type && " Half a day's salary is cut and no paid leave is used."}
               </p>
             )}
             {!medical && !editId && shortNotice(start, today) && <p className="-mt-1 text-body-sm text-text-secondary">For planned leave, please ask 4 days ahead when you can.</p>}

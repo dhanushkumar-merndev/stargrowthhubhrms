@@ -63,6 +63,8 @@ export function AttendanceDay({ date, employeeId }: { date: string; employeeId?:
                 {d.shortfall_seconds > 0 && <Item k="Short by" v={duration(d.shortfall_seconds)} />}
                 {d.extra_seconds > 0 && <Item k="Extra" v={duration(d.extra_seconds)} />}
               </dl>
+              {d.later_start && <p className="mt-3 text-body-md text-text-secondary">You came in later, so this day runs until {clock(d.end_at, d.timezone)}. Stay until then and it is not late.</p>}
+              {d.missed_half && <p className="mt-3 text-body-md text-text-secondary">Only half the shift was worked, so half a day&apos;s salary is cut.</p>}
               {d.effective_in_at && <p className="mt-3 text-body-sm text-text-secondary">{sourceLabel(d.effective_source)}</p>}
             </SectionCard>
 

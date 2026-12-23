@@ -56,6 +56,8 @@ export interface ShiftForm {
   early_credit: boolean;
   extension: boolean;
   extension_min: string;
+  /** The shift a person can move to on a day they come late; empty for none. */
+  later_shift: string;
 }
 
 const minutes = (s: string, max: number) => {
@@ -96,6 +98,7 @@ export function shiftArgs(shiftId: string | null, f: ShiftForm) {
     p_early_credit: f.early_credit,
     p_checkout_extension_enabled: f.extension,
     p_checkout_extension_seconds: f.extension ? Number(f.extension_min) * 60 : 0,
+    p_later_shift_id: f.later_shift || null,
   };
 }
 

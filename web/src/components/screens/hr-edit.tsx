@@ -285,6 +285,7 @@ export function LateRuleCard({ onSaved }: { onSaved: () => void }) {
           }, "Could not save.")
         }
         options={[
+          { value: "four_lates_half", label: "Cut half a day for every 4 late days" },
           { value: "time", label: "Cut only the time missed" },
           { value: "four_lates", label: "Cut 1 day for every 4 late days" },
           { value: "none", label: "No cut" },

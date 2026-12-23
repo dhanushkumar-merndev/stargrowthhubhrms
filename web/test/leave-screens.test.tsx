@@ -21,6 +21,7 @@ afterEach(() => vi.unstubAllGlobals());
 const NOW = new Date("2026-11-14T06:00:00Z");
 const CL = { id: "cl", code: "CL", name: "Casual Leave", paid: true, active: true, half_day_allowed: true, requires_attachment: false, attachment_class: null, advance_notice_days: null, backdate_days: null, max_consecutive_days: null, version: 1 };
 const LOP = { ...CL, id: "lop", code: "LOP", name: "Loss of Pay", paid: false, half_day_allowed: false };
+const UNPAID = { ...LOP, half_day_allowed: true };
 const SICK = { ...CL, id: "sl", code: "SL", name: "Sick Leave", requires_attachment: true };
 const balances = (avail = 21) => ({
   leave_year: 2026,
@@ -139,11 +140,11 @@ describe("Apply for leave", () => {
     expect((saves[0].body as { p_operation_key: string }).p_operation_key).toMatch(/[0-9a-f-]{36}/);
   });
 
-  it("half day: one date and which shift; it uses paid leave when some is left", async () => {
+  it("half day: one date and which shift; it is unpaid even with paid leave left", async () => {
     const user = userEvent.setup();
-    const calls = mockFetch({ ...base(), "/rpc/save_leave_request": () => ok(detail()) });
+    const calls = mockFetch({ ...base(), "/rpc/list_leave_types": () => ok([CL, UNPAID]), "/rpc/save_leave_request": () => ok(detail()) });
     wrap(<LeaveApply now={NOW} half />);
-    expect(await screen.findByText(/Uses half a day of your paid leave/)).toBeInTheDocument();
+    expect(await screen.findByText(/Half a day's salary is cut and no paid leave is used/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Leave type")).not.toBeInTheDocument(); // chosen from a tile
     expect(screen.queryByLabelText("To")).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Afternoon shift" }));
@@ -152,13 +153,7 @@ describe("Apply for leave", () => {
     await user.type(date, "2026-11-18");
     await user.type(screen.getByLabelText("Reason"), "Bank work");
     await user.click(screen.getByRole("button", { name: "Send request" }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/save_leave_request")?.body).toMatchObject({ p_leave_type_id: "cl", p_start_date: "2026-11-18", p_end_date: "2026-11-18", p_start_slot: "PM" }));
-  });
-
-  it("half day: with no paid leave left, says that half a day's salary is cut", async () => {
-    mockFetch({ ...base(), "/rpc/get_leave_balances": () => ok(balances(0)), "/rpc/list_leave_types": () => ok([CL, { ...LOP, half_day_allowed: true }]) });
-    wrap(<LeaveApply now={NOW} half />);
-    expect(await screen.findByText(/half a day's salary is cut/)).toBeInTheDocument();
+    await waitFor(() => expect(calls.find((c) => c.path === "/rpc/save_leave_request")?.body).toMatchObject({ p_leave_type_id: "lop", p_start_date: "2026-11-18", p_end_date: "2026-11-18", p_start_slot: "PM" }));
   });
 
   it("warns when the balance would go negative and about attendance conflicts", async () => {
@@ -374,7 +369,7 @@ describe("Calendar", () => {
 describe("Leave & requests", () => {
   const MED = { ...SICK, id: "ml", code: "ML", name: "Medical leave", attachment_class: "medical" };
   const setup = (over = {}) =>
-    mockFetch({ ...base(), "/rpc/list_leave_types": () => ok([CL, LOP, MED]), "/rpc/list_my_requests": () => ok([]), ...over });
+    mockFetch({ ...base(), "/rpc/list_leave_types": () => ok([CL, UNPAID, MED]), "/rpc/list_my_requests": () => ok([]), ...over });
 
   it("asks what is needed first, says what each kind means, and opens the form for it", async () => {
     setup();
@@ -384,7 +379,7 @@ describe("Leave & requests", () => {
     const tiles = within(screen.getByRole("radiogroup", { name: "What do you need?" })).getAllByRole("radio");
     await waitFor(() =>
       expect(tiles.map((t) => t.textContent)).toEqual([
-        "Casual Leave10.5 days left", "Medical leaveCertificate needed", "Half dayMorning or afternoon shift", "Loss of PaySalary is cut", "PermissionA few hours · salary is cut", "Work from home", "Comp-offWorked on a day off",
+        "Casual Leave10.5 days left", "Medical leaveCertificate needed", "Half dayHalf a day's salary is cut", "Loss of PaySalary is cut", "PermissionA few hours · salary is cut", "Work from home", "Comp-offWorked on a day off",
       ]),
     );
     expect(screen.queryByLabelText("Reason")).not.toBeInTheDocument();

@@ -33,9 +33,12 @@ select test.eq((pg_temp.day('10:30', '19:00')).is_late, false, 'TIME-002 10:30 i
 select test.eq((pg_temp.day('10:30', '19:30')).credited_seconds, 32400, 'TIME-003 credited 9:00 with extension');
 select test.eq((pg_temp.day('10:30', '19:30')).shortfall_seconds, 0, 'TIME-003 no shortfall');
 select test.eq((pg_temp.day('10:30', '19:30')).extra_seconds, 0, 'TIME-003 no extra');
--- TIME-004: exact grace boundary vs one second later
+-- TIME-004: late is counted in whole minutes; months before the rule keep the exact second
 select test.eq((pg_temp.day('10:30:00', '19:00')).is_late, false, 'TIME-004 10:30:00 within grace');
-select test.eq((pg_temp.day('10:30:01', '19:00')).is_late, true, 'TIME-004 10:30:01 late');
+select test.eq((pg_temp.day('10:30:59', '19:00')).is_late, false, 'TIME-004 10:30:59 is still 10:30');
+select test.eq((pg_temp.day('10:31:00', '19:00')).is_late, true, 'TIME-004 10:31 late');
+select test.eq((hrms.calc_day(true, s, e, split, 32400, 0, 1800, false, 7200, s + interval '1801 seconds', e, 0, false)).is_late, true,
+  'TIME-004 earlier months: one second over is late') from t_shift;
 select test.eq((pg_temp.day('10:30:01', '19:00')).credited_seconds, 30599, 'TIME-004 seconds retained in math');
 -- Row 4: 10:31–19:00
 select test.eq((pg_temp.day('10:31', '19:00')).credited_seconds, 30540, 'row 4 credited 8:29');

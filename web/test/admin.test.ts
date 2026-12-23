@@ -65,14 +65,15 @@ describe("shift times", () => {
 
   const shift = (over: Partial<ShiftForm> = {}): ShiftForm => ({
     name: "General", effective_from: "2026-11-14", start: "09:30", end: "18:30", days: maskDays(31), grace_min: "10",
-    lunch_start: "13:00", lunch_end: "14:00", early_entry_min: "30", early_credit: false, extension: false, extension_min: "", ...over,
+    lunch_start: "13:00", lunch_end: "14:00", early_entry_min: "30", early_credit: false, extension: false, extension_min: "", later_shift: "", ...over,
   });
   it("accepts a normal shift and builds RPC args in seconds", () => {
     expect(shiftErrors(shift(), "2026-11-14")).toEqual({});
     expect(shiftArgs("s1", shift({ extension: true, extension_min: "60" }))).toMatchObject({
       p_shift_id: "s1", p_weekly_mask: 31, p_grace_seconds: 600, p_early_entry_seconds: 1800, p_checkout_extension_enabled: true, p_checkout_extension_seconds: 3600,
     });
-    expect(shiftArgs(null, shift({ lunch_start: "", lunch_end: "" }))).toMatchObject({ p_lunch_start_local: null, p_lunch_end_local: null, p_checkout_extension_seconds: 0 });
+    expect(shiftArgs(null, shift({ lunch_start: "", lunch_end: "" }))).toMatchObject({ p_lunch_start_local: null, p_lunch_end_local: null, p_checkout_extension_seconds: 0, p_later_shift_id: null });
+    expect(shiftArgs("s1", shift({ later_shift: "s2" }))).toMatchObject({ p_later_shift_id: "s2" });
   });
   it.each([
     [{ name: "A" }, "name"],

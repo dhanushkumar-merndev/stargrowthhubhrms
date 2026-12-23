@@ -24,8 +24,11 @@ export type MonthSummary = {
   late_days: number;
   excused_late_days: number;
   late_penalty_days: number;
-  /** "time": only the time missed is cut. "four_lates": 4 late days cut 1 day. "none": no cut. */
-  late_rule?: "time" | "four_lates" | "none";
+  /** "four_lates_half": 4 late days cut half a day. "four_lates": 1 day. "time": only the time missed. "none": no cut. */
+  late_rule?: "time" | "four_lates" | "four_lates_half" | "none";
+  /** Half days beside half-day leave: marked by HR, or only one half worked. */
+  half_days?: number;
+  half_day_cut_days?: number | string;
   late_seconds?: number;
   permission_seconds?: number;
   permission_days?: number | string;
@@ -104,9 +107,10 @@ export function EmployeeMonth({ employeeId, today, canSeePay, own = false, canEd
               <KeyValue k="Paid leave" v={days(num(s.paid_leave_days) + num(s.medical_leave_days))} />
             )}
             {num(s.unpaid_with_permission_days) > 0 && <KeyValue k="Unpaid leave, asked for" v={days(s.unpaid_with_permission_days)} />}
+            {num(s.half_days) > 0 && <KeyValue k="Half days" v={String(s.half_days)} />}
             {num(s.permission_seconds) > 0 && <KeyValue k="Permission" v={duration(s.permission_seconds)} />}
             {num(s.outside_days) + num(s.wfh_days) > 0 && <KeyValue k="Outside work / WFH" v={days(num(s.outside_days) + num(s.wfh_days))} />}
-            {num(s.paid_leave_days) + num(s.medical_leave_days) + num(s.unpaid_with_permission_days) + num(s.outside_days) + num(s.wfh_days) + num(s.permission_seconds) === 0 && <p className="text-body-md text-text-secondary">No leave or outside-work days this month.</p>}
+            {num(s.paid_leave_days) + num(s.medical_leave_days) + num(s.unpaid_with_permission_days) + num(s.outside_days) + num(s.wfh_days) + num(s.permission_seconds) + num(s.half_days) === 0 && <p className="text-body-md text-text-secondary">No leave or outside-work days this month.</p>}
           </SectionCard>
           <SectionCard>
             <h3 className="mb-2 text-title-sm font-semibold">Late arrivals and deductions</h3>

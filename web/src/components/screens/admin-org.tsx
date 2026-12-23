@@ -368,6 +368,7 @@ interface ShiftVersion {
   early_credit: boolean;
   checkout_extension_enabled: boolean;
   checkout_extension_seconds: number;
+  later_shift?: { id: string; name: string } | null;
   crosses_midnight: boolean;
   expected_seconds: number;
   published_at: string | null;
@@ -420,6 +421,7 @@ export function Shifts({ now = new Date() }: { now?: Date }) {
                     <KeyValue k="Hours" v={`${hm(cur.start_local)}–${hm(cur.end_local)} (${hoursLabel(spanMinutes(hm(cur.start_local), hm(cur.end_local)))})${cur.crosses_midnight ? " · overnight" : ""}`} />
                     <KeyValue k="Days" v={shiftDaysLabel(cur.weekly_mask)} />
                     <KeyValue k="Late after" v={`${cur.grace_seconds / 60} min grace`} />
+                    {cur.later_shift && <KeyValue k="If late, can work" v={cur.later_shift.name} />}
                     {cur.lunch_start_local && <KeyValue k="Lunch" v={`${hm(cur.lunch_start_local)}–${hm(cur.lunch_end_local)}`} />}
                     {cur.checkout_extension_enabled && <KeyValue k="Punch-out extension" v={hoursLabel(cur.checkout_extension_seconds / 60)} />}
                     <KeyValue k="Since" v={dayLabel(cur.effective_from)} />
@@ -459,6 +461,7 @@ export function Shifts({ now = new Date() }: { now?: Date }) {
           })}
           {edit && (
             <ShiftSheet
+              others={rows.filter((x) => x.active && x.id !== edit.shift?.id)}
               shift={edit.shift}
               from={edit.from}
               today={today}
@@ -476,7 +479,7 @@ export function Shifts({ now = new Date() }: { now?: Date }) {
   );
 }
 
-function ShiftSheet({ shift, from, today, onClose, onSaved }: { shift: Shift | null; from?: ShiftVersion; today: string } & Saved) {
+function ShiftSheet({ others, shift, from, today, onClose, onSaved }: { others: Shift[]; shift: Shift | null; from?: ShiftVersion; today: string } & Saved) {
   const v = from;
   const [f, setF] = useState<ShiftForm>({
     name: shift?.name ?? "",
@@ -491,6 +494,7 @@ function ShiftSheet({ shift, from, today, onClose, onSaved }: { shift: Shift | n
     early_credit: v?.early_credit ?? false,
     extension: v?.checkout_extension_enabled ?? true,
     extension_min: String((v?.checkout_extension_seconds ?? 7200) / 60),
+    later_shift: v?.later_shift?.id ?? "",
   });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const a = useAction();
@@ -542,6 +546,7 @@ function ShiftSheet({ shift, from, today, onClose, onSaved }: { shift: Shift | n
         {err("days") && <p className="mt-1 text-body-sm text-error">{err("days")}</p>}
       </fieldset>
       <TextField label="Grace before late (minutes)" inputMode="numeric" value={f.grace_min} onChange={(e) => set("grace_min")(e.target.value)} error={err("grace_min")} />
+      <Select label="Can start later as (optional)" value={f.later_shift} onChange={set("later_shift")} options={others.map((x) => ({ value: x.id, label: x.name }))} placeholder="No later start" error={err("later_shift_id")} />
       <div className="grid grid-cols-2 gap-3">
         <TextField label="Lunch from (optional)" type="time" value={f.lunch_start} onChange={(e) => set("lunch_start")(e.target.value)} />
         <TextField label="Lunch to" type="time" value={f.lunch_end} onChange={(e) => set("lunch_end")(e.target.value)} error={err("lunch_end")} />

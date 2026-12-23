@@ -128,17 +128,9 @@ export function needsCertificate(t: Pick<LeaveType, "requires_attachment" | "att
   return Boolean(t && (t.requires_attachment || t.attachment_class === "medical"));
 }
 
-/**
- * The leave a half day is taken from: half a day of paid leave while there is
- * some left, else unpaid (half a day's salary is cut).
- */
-export function halfDayType(types: LeaveType[], balances: Balances | undefined): LeaveType | undefined {
-  const can = types.filter((t) => t.half_day_allowed && t.attachment_class !== "medical" && !needsCertificate(t));
-  const left = (t: LeaveType) => {
-    const b = balances?.balances.find((x) => x.leave_type.id === t.id);
-    return b ? (b.available_units ?? 2) : 0;
-  };
-  return can.find((t) => t.paid && left(t) >= 1) ?? can.find((t) => !t.paid) ?? can[0];
+/** The leave a half day is asked for as: unpaid, because half a day's salary is cut. */
+export function halfDayType(types: LeaveType[]): LeaveType | undefined {
+  return types.find((t) => t.half_day_allowed && !t.paid && !needsCertificate(t));
 }
 
 /** The leave year a day falls in (2026 for a year that starts in April 2026). */

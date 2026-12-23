@@ -43,7 +43,7 @@ export function askTiles(types: LeaveType[], balances: Balances | undefined): As
     const hint = needsCertificate(t) && medical ? (left != null ? `${daysLabel(left)} left · certificate needed` : "Certificate needed") : !t.paid ? "Salary is cut" : left != null ? `${daysLabel(left)} left` : "";
     return { id: t.id, label: t.name, hint, art: medical ? "medical" : t.paid ? "beach" : "event_busy" };
   });
-  const half: Ask[] = halfDayType(types, balances) ? [{ id: "half", label: "Half day", hint: "Morning or afternoon shift", art: "contrast" }] : [];
+  const half: Ask[] = halfDayType(types) ? [{ id: "half", label: "Half day", hint: "Half a day's salary is cut", art: "contrast" }] : [];
   const unpaid = types.filter((t) => !t.paid && t.attachment_class !== "medical").map((t) => t.id);
   return [
     ...leave.filter((t) => !unpaid.includes(t.id)),

@@ -34,7 +34,7 @@ export const dayCount = (v: number | string | null | undefined) => {
 export function lateRuleText(rule: MonthSummary["late_rule"]): string {
   if (rule === "time") return "Coming late cuts only the time missed.";
   if (rule === "none") return "Coming late does not cut salary.";
-  return "Every 4 late days cut 1 day.";
+  return rule === "four_lates_half" ? "Every 4 late days cut half a day." : "Every 4 late days cut 1 day.";
 }
 
 /** Pay for the days so far; a server without the figure still sends the month's estimate. */
@@ -53,6 +53,7 @@ export function PayCard({ s, today, title = "Pay", noSalary, onRemove }: { s: Mo
   const cur = s.currency;
   const cuts: [string, number][] = [
     ["Unpaid leave", num(s.unpaid_without_permission_days) + num(s.unpaid_with_permission_days)],
+    ["Half days", num(s.half_day_cut_days)],
     [`Permission (${duration(s.permission_seconds)})`, num(s.permission_days)],
     [s.late_rule === "time" ? `Late (${duration(s.late_seconds)})` : `Late cut (${s.late_days} late)`, num(s.late_penalty_days)],
   ];
@@ -147,7 +148,7 @@ type PaySheet = Paged<PayRow> & { totals?: { earned_so_far?: number | string; es
 
 export function salaryRows(rows: PayRow[]): Cell[][] {
   return [
-    ["ID", "Name", "Monthly salary", "Days worked", "Paid leave", "Unpaid leave", "Permission", "Late", "Paid days", "Added", "Other cuts", "Pay"],
+    ["ID", "Name", "Monthly salary", "Days worked", "Paid leave", "Unpaid leave", "Half days", "Permission", "Late", "Paid days", "Added", "Other cuts", "Pay"],
     ...rows.map((r): Cell[] => [
       r.employee.code,
       r.employee.name,
@@ -155,6 +156,7 @@ export function salaryRows(rows: PayRow[]): Cell[][] {
       num(r.worked_days ?? r.present_days),
       num(r.paid_leave_days) + num(r.medical_leave_days),
       num(r.unpaid_with_permission_days) + num(r.unpaid_without_permission_days),
+      num(r.half_day_cut_days),
       num(r.permission_days),
       num(r.late_penalty_days),
       r.paid_days == null ? "" : num(r.paid_days),
